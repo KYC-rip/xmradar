@@ -222,6 +222,66 @@ describe('share menu item', () => {
   });
 });
 
+describe('2026-12 bare role=menu share portal', () => {
+  function bareMenu(doc: Document, labels = ['Send via Chat', 'Copy link', 'Share post via…', 'Bookmark to Folder', 'Post photo']): HTMLElement {
+    const menu = doc.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const wrapper = doc.createElement('div');
+    for (const label of labels) {
+      const mi = doc.createElement('div');
+      mi.setAttribute('role', 'menuitem');
+      mi.innerHTML = `<svg viewBox="0 0 24 24"><g><path d="M0 0"/></g></svg><div><span>${label}</span></div>`;
+      wrapper.append(mi);
+    }
+    menu.append(wrapper);
+    return menu;
+  }
+
+  it('injects Copy to Nostr under a bare role=menu portal mounted directly under body (even without #layers)', async () => {
+    const { doc, share } = setup();
+    doc.getElementById('layers')!.remove();
+    const { m } = menuFor(doc);
+    m.onClick(click(share), true);
+    share.setAttribute('aria-expanded', 'true');
+    const menu = bareMenu(doc);
+    doc.body.append(menu);
+    await settle();
+    expect(item(doc).length).toBe(1);
+    const it = item(doc)[0]!;
+    expect(it.textContent).toBe('Copy to Nostr');
+    expect(it.parentElement).toBe(menu.firstElementChild);
+  });
+
+  it('handles per-item wrapper DIVs, leaf-DIV labels, preserves the radar SVG, and works in non-English locales', async () => {
+    const { doc, share } = setup();
+    const { m } = menuFor(doc);
+    m.onClick(click(share), true);
+    share.setAttribute('aria-expanded', 'true');
+    const menu = doc.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const scroller = doc.createElement('div');
+    scroller.className = 'min-h-0 overflow-y-auto p-1';
+    for (const label of ['通过聊天发送', '复制链接', '分享帖子到…', '添加到书签文件夹', '发布图片']) {
+      const itemWrap = doc.createElement('div');
+      const mi = doc.createElement('div');
+      mi.setAttribute('role', 'menuitem');
+      mi.innerHTML = `<span class="icon"><svg viewBox="0 0 24 24"><g><path d="M0 0"/></g></svg></span><div>${label}</div>`;
+      itemWrap.append(mi);
+      scroller.append(itemWrap);
+    }
+    menu.append(scroller);
+    doc.body.append(menu);
+    await settle();
+    expect(item(doc).length).toBe(1);
+    const injected = item(doc)[0]!;
+    expect(injected.textContent).toBe('Copy to Nostr');
+    expect(injected.querySelector('svg')).toBeTruthy();
+    // Inserted as its own peer wrapper row inside scroller
+    expect(injected.parentElement?.parentElement).toBe(scroller);
+    expect(scroller.children.length).toBe(6);
+  });
+});
+
 describe('share-menu background checks', () => {
   const RT = 'ourid';
   const ok = { id: RT, frameId: 0, url: 'https://x.com/XBToshi', tab: { id: 5, url: 'https://x.com/XBToshi' } };

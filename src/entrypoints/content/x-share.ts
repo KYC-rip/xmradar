@@ -1,19 +1,18 @@
 import { ownStatusId } from '../../extractors/x';
+import { DROPDOWN_MENU, READ_VIEW, SHEET_DIALOG, SHEET_MASK, SHARE_BUTTON, TWEET } from '../../dom/selectors';
 
 /**
  * "Copy to Nostr" in X's share menu (PLAN-SHAREMENU). The target is fixed by a trusted click on a
  * tweet's share button and identified by its status ID.
- * - Desktop X opens `[role="menu"] [data-testid="Dropdown"]` and marks the share button `aria-expanded="true"`.
- * - Mobile X opens a bottom sheet (`[data-testid="sheetDialog"]` / `[role="dialog"]` in `#layers`) without
+ * - Desktop X opens its dropdown menu inside `role="menu"` and marks the share button `aria-expanded="true"`.
+ * - Mobile X opens a bottom sheet (a dialog in `#layers`) without
  *   necessarily setting `aria-expanded="true"`, so we accept only a newly added sheet appearing right after
  *   the trusted share click while no other menu button is expanded.
  */
 
-const TWEET = 'article[data-testid="tweet"]';
-const ARTICLE_VIEW = 'article[data-testid="twitterArticleReadView"]';
+const ARTICLE_VIEW = READ_VIEW;
 const POST_CONTAINER = `${TWEET}, ${ARTICLE_VIEW}`;
-const SHARE_BUTTON = 'button[aria-haspopup="menu"]:not([data-testid]), button[aria-label*="share" i]:not([data-testid])';
-const SHEET_SELECTOR = '#layers [data-testid="sheetDialog"], #layers [role="dialog"]';
+const SHEET_SELECTOR = SHEET_DIALOG;
 const ITEM_ATTR = 'data-xmradar';
 const MENU_WINDOW_MS = 2000;
 const SHEET_WINDOW_MS = 4000;
@@ -31,7 +30,7 @@ function postIdOf(el: Element, doc: Document): string | null {
 export function shareButtonOf(target: EventTarget | null): HTMLButtonElement | null {
   const btn = target instanceof Element ? target.closest('button') : null;
   if (!btn?.matches(SHARE_BUTTON)) return null;
-  const bar = btn.closest(`${POST_CONTAINER} [role="group"]`);
+  const bar = btn.closest(`:is(${POST_CONTAINER}) [role="group"]`);
   const buttons = bar?.querySelectorAll('button');
   return buttons && buttons[buttons.length - 1] === btn ? btn : null;
 }
@@ -125,7 +124,7 @@ function dismissSheet(doc: Document, sheet: Element) {
     cancel.click();
     return;
   }
-  const mask = doc.querySelector<HTMLElement>('#layers [data-testid="mask"]');
+  const mask = doc.querySelector<HTMLElement>(SHEET_MASK);
   if (mask) {
     mask.click();
     return;
@@ -156,13 +155,27 @@ export function shareMenu(doc: Document, request: () => Promise<unknown>, now = 
     if ([...doc.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]')].some((b) => b !== button)) return null;
 
     // 1. Desktop X dropdown: strictly requires `aria-expanded="true"` within MENU_WINDOW_MS (2s).
-    const lists = doc.querySelectorAll('[role="menu"] [data-testid="Dropdown"]');
+    // Legacy X nests direct-child menuitems inside `[data-testid="Dropdown"]`; 2026-12 X mounts a bare
+    // `[role="menu"]` portal under `<body>` where each menuitem may sit inside its own wrapper DIV.
+    const lists = doc.querySelectorAll(DROPDOWN_MENU);
     const list = lists[lists.length - 1];
     if (list) {
       if (elapsed > MENU_WINDOW_MS || button.getAttribute('aria-expanded') !== 'true') return null;
-      const items = [...list.querySelectorAll(':scope > [role="menuitem"]')];
-      if (items.length < 2 || !items.every((i) => i.querySelector('svg') && i.querySelector('span'))) return null;
-      return { list, items, sheet: null };
+      let container: Element = list;
+      let items = [...list.querySelectorAll(':scope > [role="menuitem"]')];
+      if (items.length === 0) {
+        const nested = [...list.querySelectorAll('[role="menuitem"]')];
+        let common: Element | null = nested[0]?.parentElement ?? null;
+        while (common && common !== list && !nested.every((i) => common!.contains(i))) {
+          common = common.parentElement;
+        }
+        if (common && nested.length >= 2) {
+          container = common;
+          items = nested;
+        }
+      }
+      if (items.length < 2 || !items.every((i) => i.querySelector('svg') && (i.textContent ?? '').trim().length > 0)) return null;
+      return { list: container, items, sheet: null };
     }
 
     // 2. Mobile X bottom sheet: only a newly mounted sheet dialog in `#layers` (never an existing one).
@@ -192,11 +205,16 @@ export function shareMenu(doc: Document, request: () => Promise<unknown>, now = 
     item.setAttribute(ITEM_ATTR, 'copy-to-nostr');
     item.setAttribute('tabindex', '0');
     const oldSvg = item.querySelector('svg');
-    oldSvg?.replaceWith(radarIcon(doc, oldSvg));
-    // Prefer the leaf text-bearing span so nested wrapper spans in mobile sheets stay intact.
-    const spans = [...item.querySelectorAll('span')];
-    const span = spans.find((s) => s.childElementCount === 0 && (s.textContent ?? '').trim().length > 0) ?? spans[0];
-    if (span) span.textContent = 'Copy to Nostr';
+    const icon = radarIcon(doc, oldSvg);
+    oldSvg?.replaceWith(icon);
+    // Prefer a leaf text-bearing span or div so nested wrapper spans in mobile sheets stay intact and
+    // 2026-12 leaf-DIV labels are rewritten without wiping the radar icon inside the first (icon) span.
+    const spans = [...item.querySelectorAll('span')].filter((s) => !s.contains(icon));
+    const label =
+      [...item.querySelectorAll('span, div')].find(
+        (s) => !s.contains(icon) && s.childElementCount === 0 && (s.textContent ?? '').trim().length > 0,
+      ) ?? spans[0];
+    if (label) label.textContent = 'Copy to Nostr';
     if (pending) pending.sheet = sheet;
     // X's own items get their hover from React handlers a copy doesn't have: tint like X does, on the
     // page's own background (light, dim or dark)
@@ -210,7 +228,18 @@ export function shareMenu(doc: Document, request: () => Promise<unknown>, now = 
       if (e.key === 'Enter' || e.key === ' ') activate(e);
     });
     // Insert right after the last action row so Mobile X's Cancel button stays at the bottom.
-    last.after(item);
+    // When X wraps each menuitem in its own per-item wrapper DIV inside `list`, clone the wrapper so
+    // our item sits as a peer row in `list` instead of sharing the last item's wrapper.
+    if (last.parentElement && last.parentElement !== list && last.parentElement.parentElement === list) {
+      const row = last.parentElement.cloneNode(false) as HTMLElement;
+      for (const attr of [...row.attributes]) {
+        if (attr.name === 'id' || attr.name.startsWith('data-')) row.removeAttribute(attr.name);
+      }
+      row.append(item);
+      last.parentElement.after(row);
+    } else {
+      last.after(item);
+    }
   }
 
   function activate(e: Event, trusted = e.isTrusted) {
@@ -255,7 +284,9 @@ export function shareMenu(doc: Document, request: () => Promise<unknown>, now = 
         addItem(match);
         stopWatching();
       });
-      observer.observe(doc.getElementById('layers') ?? doc.body, { childList: true, subtree: true });
+      // 2026-12 X mounts the share menu as a bare [role="menu"] portal under <body> outside #layers;
+      // observing doc.body covers both legacy #layers and body-level portals.
+      observer.observe(doc.body, { childList: true, subtree: true });
       // X may add the menu before it marks the button expanded: the attribute flip is a cue too
       observer.observe(button, { attributes: true, attributeFilter: ['aria-expanded'] });
       timer = setTimeout(stopWatching, SHEET_WINDOW_MS);
