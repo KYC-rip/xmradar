@@ -15,6 +15,7 @@ import { openTip } from './tip';
 import { XAP_SELECTOR, actionBars, insertXap, ownXaps, setXapCount, xapSummary } from './x-xap';
 import { parsePostKey, postKey } from '../../xap/post';
 import { xapTtl } from '../../xap/ttl';
+import { HEADER_NAME, HOVER_CARD, NOTIFICATION, PRIMARY_COLUMN, READ_VIEW, TWEET, USER_CELL, USER_NAME, isNestedArticle } from '../../dom/selectors';
 
 const HOST_TAG = 'xmradar-badge';
 const BATCH_DELAY_MS = 750;
@@ -59,7 +60,7 @@ export function startBadges(ctx: ContentScriptContext) {
   };
   const slotAvatar = (slot: AnyBadgeSlot): HTMLElement | null => {
     if (slot.avatar) {
-      return slot.avatar.closest('[data-testid="primaryColumn"], [data-testid="HoverCard"]') ? slot.avatar : null;
+      return slot.avatar.closest(`${PRIMARY_COLUMN}, ${HOVER_CARD}`) ? slot.avatar : null;
     }
     if (slot.article) return postAvatar(slot.article);
     if (slot.key.startsWith('profile:')) return profileAvatar(document, slot.handle);
@@ -324,19 +325,21 @@ export function startBadges(ctx: ContentScriptContext) {
     if (!enabled) return;
     const articles = new Set<Element>();
     if (root instanceof Element) {
-      const outer = root.closest('article[data-testid="tweet"]');
+      const outer = root.closest(TWEET);
       if (outer) articles.add(outer);
     }
-    for (const a of root.querySelectorAll('article[data-testid="tweet"]')) articles.add(a);
+    for (const a of root.querySelectorAll(TWEET)) articles.add(a);
     for (const a of articles) {
+      // nested quoted <article>s inside embedded-tweet-frame are handled by quotedTweetSlots(outer)
+      if (isNestedArticle(a)) continue;
       const slot = tweetSlot(a);
       if (slot) apply(slot);
       for (const q of quotedTweetSlots(a)) apply(q);
     }
     // notifications on /notifications (likes, reposts, follows)
-    const notifications = new Set<Element>(root.querySelectorAll('article[data-testid="notification"]'));
+    const notifications = new Set<Element>(root.querySelectorAll(NOTIFICATION));
     if (root instanceof Element) {
-      const notif = root.closest('article[data-testid="notification"]');
+      const notif = root.closest(NOTIFICATION);
       if (notif) notifications.add(notif);
     }
     for (const n of notifications) {
@@ -344,25 +347,25 @@ export function startBadges(ctx: ContentScriptContext) {
     }
     // an X Article's reading page (only query document-wide when on an /article/ route)
     const view =
-      root instanceof Element && root.closest('article[data-testid="twitterArticleReadView"]')
-        ? root.closest('article[data-testid="twitterArticleReadView"]')
+      root instanceof Element && root.closest(READ_VIEW)
+        ? root.closest(READ_VIEW)
         : location.pathname.includes('/article/')
-          ? document.querySelector('article[data-testid="twitterArticleReadView"]')
+          ? document.querySelector(READ_VIEW)
           : null;
     const viewSlot = view ? articleViewSlot(view, location) : null;
     if (viewSlot) apply(viewSlot);
-    const cells = new Set<Element>(root.querySelectorAll('[data-testid="UserCell"]'));
+    const cells = new Set<Element>(root.querySelectorAll(USER_CELL));
     if (root instanceof Element) {
-      const cell = root.closest('[data-testid="UserCell"]');
+      const cell = root.closest(USER_CELL);
       if (cell) cells.add(cell);
     }
     for (const c of cells) {
       const slot = userCellSlot(c);
       if (slot) apply(slot);
     }
-    const cards = new Set<Element>(root.querySelectorAll('[data-testid="HoverCard"]'));
+    const cards = new Set<Element>(root.querySelectorAll(HOVER_CARD));
     if (root instanceof Element) {
-      const card = root.closest('[data-testid="HoverCard"]');
+      const card = root.closest(HOVER_CARD);
       if (card) cards.add(card);
     }
     for (const c of cards) {
@@ -370,7 +373,12 @@ export function startBadges(ctx: ContentScriptContext) {
       if (slot) apply(slot);
     }
     // the profile header only needs a document-wide lookup when it could have changed
-    if (root === document || (root instanceof Element && (root.querySelector('[data-testid="UserName"]') || root.closest('[data-testid="UserName"]')))) scanProfile();
+    if (
+      root === document ||
+      (root instanceof Element && (root.querySelector(USER_NAME) || root.closest(USER_NAME) || root.querySelector(HEADER_NAME) || root.closest(HEADER_NAME)))
+    ) {
+      scanProfile();
+    }
     scheduleClaims();
   }
 
@@ -442,9 +450,21 @@ export function startBadges(ctx: ContentScriptContext) {
             dirty = true;
           }
         }
+        // X's virtualized list can evict badge hosts via removal-only childList mutations,
+        // which never reach addedNodes: rescan the owning row so the badge re-mounts.
+        for (const n of r.removedNodes) {
+          if (n instanceof Element && (n.localName === HOST_TAG || n.querySelector(HOST_TAG))) {
+            const t = r.target instanceof Element ? r.target : null;
+            const row = n.closest(TWEET) ?? n.parentElement ?? (t ? (t.closest(TWEET) ?? t) : null);
+            if (row) {
+              pendingNodes.add(row);
+              dirty = true;
+            }
+          }
+        }
         // X swaps the header's text in place when moving between profiles
         const el = r.target instanceof Element ? r.target : r.target.parentElement;
-        if (!pendingHeader && el && !isOurs(el) && el.closest('[data-testid="UserName"]')) {
+        if (!pendingHeader && el && !isOurs(el) && (el.closest(USER_NAME) || el.closest(HEADER_NAME))) {
           pendingHeader = true;
           dirty = true;
         }

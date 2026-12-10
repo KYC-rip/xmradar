@@ -160,6 +160,22 @@ describe('badges on X', () => {
     expect((xaps()[0] as HTMLElement).dataset.key).toBe('42:xbtoshi');
   });
 
+  it('removal-only mutations that evict our hosts re-mount them (X virtualization)', async () => {
+    document.body.innerHTML = `<main><div role="link" data-href="/XBToshi/status/99"><article>
+      <span><a href="/XBToshi"><div class="font-semibold" dir="auto">CyberSatoshi</div></a></span>
+      <a href="/XBToshi"><span dir="ltr">@XBToshi</span></a>
+      <div class="whitespace-pre-wrap" dir="auto">hello</div>
+    </article></div></main>`;
+    startBadges(ctx as never);
+    await vi.waitFor(() => expect(badges()).toBe(1), { timeout: 3000 });
+    const article = document.querySelector('article')!;
+    // removal-only DOM eviction (nothing added in the same batch)
+    document.querySelector('xmradar-badge')!.remove();
+    expect(badges()).toBe(0);
+    await vi.waitFor(() => expect(badges()).toBe(1), { timeout: 3000 });
+    expect(document.querySelector('xmradar-badge')!.closest('article')).toBe(article);
+  });
+
   it('the hover card gets the pill after the name, redrawn on a look change without a new lookup', async () => {
     document.body.innerHTML = card;
     startBadges(ctx as never);
