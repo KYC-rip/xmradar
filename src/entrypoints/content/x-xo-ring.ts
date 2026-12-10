@@ -1,3 +1,5 @@
+import { AVATAR_CONTAINER, PRIMARY_COLUMN, TWEET, TWEET_USER_AVATAR, isOwn } from '../../dom/selectors';
+
 /**
  * The xo ring (PLAN-XORINGS): a thin Monero-orange ring around the avatar of an account Monero people sent xos,
  * as xmr.bio's directory counts them. Decorative only (the total is in the badge's text and label), it never
@@ -52,30 +54,37 @@ function radiusOf(avatar: Element): string {
   return '9999px';
 }
 
-/** The post's author avatar, inside X's main column (never a quoted post's avatar inside `div[role="link"]`). */
+/** The post's author avatar, inside X's main column (never a quoted post's avatar). */
 export function postAvatar(article: Element): HTMLElement | null {
-  if (!article.closest('[data-testid="primaryColumn"]')) return null;
-  for (const av of article.querySelectorAll<HTMLElement>('[data-testid="Tweet-User-Avatar"]')) {
-    const card = av.closest('div[role="link"]');
-    if (!card || !article.contains(card)) return av;
+  if (!article.closest(PRIMARY_COLUMN)) return null;
+  for (const av of article.querySelectorAll<HTMLElement>(`${TWEET_USER_AVATAR}, .x-avatar`)) {
+    if (isOwn(article, av)) return av;
   }
   return null;
 }
 
 /**
- * The profile header's avatar for `handle`, inside X's main column: X names it `UserAvatar-Container-<handle>`
- * (beside the /photo link, not in it). Not one inside a post; the widest, since small avatars share the name.
+ * The profile header's avatar for `handle`, inside X's main column: legacy `UserAvatar-Container-<handle>`
+ * or 2026-12 `a[href="/<handle>/photo"] .x-avatar`. Not one inside a post; the widest when multiple match.
  */
 export function profileAvatar(doc: Document, handle: string): HTMLElement | null {
-  const col = doc.querySelector('[data-testid="primaryColumn"]');
+  const col = doc.querySelector(PRIMARY_COLUMN);
   if (!col || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return null;
   const want = `useravatar-container-${handle.toLowerCase()}`;
   let best: HTMLElement | null = null;
   let bestW = -1;
-  for (const el of col.querySelectorAll<HTMLElement>('[data-testid^="UserAvatar-Container-"]')) {
-    if (el.dataset.testid?.toLowerCase() !== want || el.closest('article')) continue;
+  for (const el of col.querySelectorAll<HTMLElement>(AVATAR_CONTAINER)) {
+    if (el.dataset.testid?.toLowerCase() !== want || el.closest(TWEET)) continue;
     const w = el.getBoundingClientRect().width;
     if (w > bestW) [best, bestW] = [el, w];
+  }
+  if (best) return best;
+  const wantPhoto = `/${handle.toLowerCase()}/photo`;
+  for (const a of col.querySelectorAll<HTMLAnchorElement>('a[href$="/photo"]')) {
+    if ((a.getAttribute('href') ?? '').toLowerCase() !== wantPhoto || a.closest(TWEET)) continue;
+    const av = a.querySelector<HTMLElement>('.x-avatar') ?? a;
+    const w = av.getBoundingClientRect().width;
+    if (w > bestW) [best, bestW] = [av, w];
   }
   return best;
 }

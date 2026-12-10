@@ -1,34 +1,24 @@
 import { absUrl } from './html-to-text';
 import type { ExtractedPost } from './types';
 import { cutTweet, expandTweet, ownStatusId, tweetFor, xExtractor } from './x';
+import { CELL, PLACEMENT_TRACKING, TWEET, authorLink, avatarOf } from '../dom/selectors';
 
 /**
  * A whole X thread as one note (PLAN-THREADS): on a tweet's own page, the author's tweets right above and
  * below the opened one, each in its own cell of the conversation list.
  */
 
-const TWEET = 'article[data-testid="tweet"]';
-const CELL = '[data-testid="cellInnerDiv"]';
 export const MAX_THREAD = 50;
-
-const own = (article: Element, el: Element) => {
-  const quote = el.closest('div[role="link"]');
-  return !quote || !article.contains(quote);
-};
 
 /** The tweet's author handle, lower-cased; a quoted tweet's author doesn't count. */
 export function authorOf(article: Element): string | null {
-  for (const link of article.querySelectorAll('[data-testid="User-Name"] a[href]')) {
-    if (!own(article, link)) continue;
-    const handle = /^\/([A-Za-z0-9_]{1,15})$/.exec(link.getAttribute('href') ?? '')?.[1];
-    if (handle) return handle.toLowerCase();
-  }
-  return null;
+  const handle = /^\/([A-Za-z0-9_]{1,15})$/.exec(authorLink(article)?.getAttribute('href') ?? '')?.[1];
+  return handle ? handle.toLowerCase() : null;
 }
 
 /** X draws a line down from the avatar when the author's thread goes on below this tweet. */
 function lineBelow(article: Element): boolean {
-  const avatar = article.querySelector('[data-testid="Tweet-User-Avatar"]')?.getBoundingClientRect();
+  const avatar = avatarOf(article)?.getBoundingClientRect();
   if (!avatar) return false;
   const view = article.ownerDocument.defaultView;
   return [...article.querySelectorAll('div')].some((d) => {
@@ -64,7 +54,7 @@ export function xThread(tweet: Element | null, doc: Document, continues: (articl
   // a cell of the thread's author, or undefined to stop; promoted tweets never belong
   const take = (c: Element) => {
     const a = c.querySelector(TWEET);
-    return a && !c.querySelector('[data-testid="placementTracking"]') && authorOf(a) === author ? a : undefined;
+    return a && !c.querySelector(PLACEMENT_TRACKING) && authorOf(a) === author ? a : undefined;
   };
   const before: Element[] = [];
   let capped = false;

@@ -5,6 +5,7 @@ import { HANDLE_RE, normalizeHandle } from '../../identity/envelope';
 import { containsNpub } from '../../identity/nostr';
 import { sendToBackground } from '../../messaging';
 import { myHandleItem, pubkeyItem, setupCardItem, xmrSettingsItem, xoButtonOn } from '../../settings';
+import { APP_TAB_PROFILE_LINK, TEXT, TWEET, authorLink, isNestedArticle, isOwn } from '../../dom/selectors';
 
 /**
  * The setup card on X (PLAN-XOREACH): until the Monero identity is complete, a small card asks for the minute
@@ -18,7 +19,6 @@ export const CARD_TAG = 'xmradar-setup-card';
 export const SNOOZE_MS = 7 * 86_400_000;
 const SHOW_AFTER_MS = 5000;
 const SPOT_EVERY_MS = 3000;
-const TWEET = 'article[data-testid="tweet"]';
 
 export type CardPref = { snoozedUntil?: number; dismissed?: boolean; nudged?: boolean };
 
@@ -28,10 +28,25 @@ export const cardAllowed = (xoOn: boolean, pref: CardPref, now: number) => xoOn 
 /** Whether the one-time contextual nudge after sending an xo may show (never unsolicited on page load). */
 export const nudgeAllowed = (xoOn: boolean, pref: CardPref, now: number) => cardAllowed(xoOn, pref, now) && !pref.nudged;
 
+const NAV_RESERVED = new Set([
+  'home', 'explore', 'notifications', 'messages', 'i', 'settings', 'search', 'compose',
+  'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'communities', 'lists', 'bookmarks', 'hashtag',
+]);
+
 /** The signed-in user's handle from X's side nav (the Profile link), or null. Only a pre-fill. */
 export function handleFromNav(doc: Document): string | null {
-  const href = doc.querySelector<HTMLAnchorElement>('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href') ?? '';
-  const h = href.split('/')[1] ?? '';
+  const legacyHref = doc.querySelector<HTMLAnchorElement>(APP_TAB_PROFILE_LINK)?.getAttribute('href') ?? '';
+  const legacyH = legacyHref.split('/')[1] ?? '';
+  if (HANDLE_RE.test(legacyH)) return legacyH;
+  // 2026-12 DOM: side nav links have no AppTabBar_Profile_Link testid; the Profile item is the nav link
+  // pointing to a single non-reserved handle segment (`/<handle>`).
+  const navLinks = [...doc.querySelectorAll<HTMLAnchorElement>('nav a[href^="/"]')].filter((a) => {
+    const href = a.getAttribute('href') ?? '';
+    const m = /^\/([A-Za-z0-9_]{1,15})\/?$/.exec(href);
+    return !!m && HANDLE_RE.test(m[1]!) && !NAV_RESERVED.has(m[1]!.toLowerCase());
+  });
+  const preferred = navLinks.find((a) => /^profile$/i.test(a.getAttribute('aria-label') ?? '')) ?? navLinks[0];
+  const h = preferred?.getAttribute('href')?.split('/')[1] ?? '';
   return HANDLE_RE.test(h) ? h : null;
 }
 
@@ -39,14 +54,10 @@ export function handleFromNav(doc: Document): string | null {
 export function findProofTweet(doc: Document, handle: string, npub: string): string | null {
   const want = normalizeHandle(handle);
   for (const a of doc.querySelectorAll(TWEET)) {
-    const isOwn = (el: Element) => {
-      const quote = el.closest('div[role="link"]');
-      return !quote || !a.contains(quote);
-    };
-    const name = [...a.querySelectorAll('[data-testid="User-Name"]')].find(isOwn);
-    const author = name?.querySelector<HTMLAnchorElement>('a[href^="/"]')?.getAttribute('href')?.split('/')[1] ?? '';
+    if (isNestedArticle(a)) continue;
+    const author = authorLink(a)?.getAttribute('href')?.split('/')[1] ?? '';
     if (normalizeHandle(author) !== want) continue;
-    const text = [...a.querySelectorAll('[data-testid="tweetText"]')].filter(isOwn).map((t) => t.textContent ?? '').join('\n');
+    const text = [...a.querySelectorAll(TEXT)].filter((el) => isOwn(a, el)).map((t) => t.textContent ?? '').join('\n');
     if (!containsNpub(text, npub)) continue;
     const id = ownStatusId(a);
     if (id) return id;

@@ -1,4 +1,5 @@
 import { htmlToText } from "./html-to-text";
+import { HANDLE_SPAN, NAME, QUOTE, TEXT, USER_ROW } from "../dom/selectors";
 
 /**
  * A quote tweet's quoted post as a picture (PLAN-QUOTESHOT): the box X draws for it, the words for the
@@ -6,7 +7,6 @@ import { htmlToText } from "./html-to-text";
  * zone or when they looked, and X's own labels, which show their interface language).
  */
 
-const QUOTE = 'div[role="link"]';
 const ALT_GRAPHEMES = 400;
 
 /** The quoted post's box in the tweet: a role=link box with its own author line, not one inside another quote. */
@@ -14,7 +14,7 @@ export function quoteBox(article: Element): HTMLElement | null {
   for (const box of article.querySelectorAll<HTMLElement>(QUOTE)) {
     const outer = box.parentElement?.closest(QUOTE);
     if (outer && article.contains(outer)) continue;
-    if (box.querySelector('[data-testid="User-Name"]')) return box;
+    if (box.querySelector(USER_ROW) || box.querySelector(NAME)) return box;
   }
   return null;
 }
@@ -29,13 +29,17 @@ const isSeparator = (t: string) => /^[\s·•]*$/.test(t);
 function allowed(box: Element, node: Text): boolean {
   const el = node.parentElement;
   if (!el || !ownIn(box, el)) return false;
-  if (el.closest('[data-testid="tweetText"]')) return true;
-  const name = el.closest('[data-testid="User-Name"]');
-  if (!name || el.closest("time")) return false;
-  // the display name is the author line's first block; from the rest only the @handle, never a label
-  // ("Follows you") or the time and its "·"
-  if (name.firstElementChild?.contains(el)) return !isSeparator(node.data);
-  return /^@[A-Za-z0-9_]{1,15}$/.test(node.data.trim());
+  if (el.closest(TEXT)) return true;
+  if (el.closest("time")) return false;
+  // legacy DOM: inside User-Name only the first block (display name) and the @handle
+  const userRow = el.closest(USER_ROW);
+  if (userRow) {
+    if (userRow.firstElementChild?.contains(el)) return !isSeparator(node.data);
+    return /^@[A-Za-z0-9_]{1,15}$/.test(node.data.trim());
+  }
+  // 2026-12 DOM: display-name block carries only the display name; @handle sits in HANDLE_SPAN
+  if (el.closest(NAME)) return !isSeparator(node.data);
+  return !!el.closest(HANDLE_SPAN) && /^@[A-Za-z0-9_]{1,15}$/.test(node.data.trim());
 }
 
 const graphemes = (s: string) =>
@@ -45,27 +49,30 @@ const graphemes = (s: string) =>
 
 /** "Quoted post by Name @handle: text", with no time and no URL, cut at 400 characters. */
 export function quoteAlt(box: Element): string {
-  const name = [...box.querySelectorAll('[data-testid="User-Name"]')].find(
-    (n) => ownIn(box, n),
-  );
-  const who = name
-    ? textNodes(name)
-        .filter((t) => allowed(box, t))
-        .map((t) => t.data.trim())
-        .filter(Boolean)
-        .join(" ")
-        .replace(/\s+/g, " ")
-    : "";
-  const textEl = [...box.querySelectorAll('[data-testid="tweetText"]')].find(
-    (n) => ownIn(box, n),
-  );
+  const legacyRow = [...box.querySelectorAll(USER_ROW)].find((n) => ownIn(box, n));
+  let who = "";
+  if (legacyRow) {
+    who = textNodes(legacyRow)
+      .filter((t) => allowed(box, t))
+      .map((t) => t.data.trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ");
+  } else {
+    const nameEl = [...box.querySelectorAll(NAME)].find((n) => ownIn(box, n));
+    const handleEl = [...box.querySelectorAll(HANDLE_SPAN)].find(
+      (h) => ownIn(box, h) && !h.closest(TEXT) && /^@[A-Za-z0-9_]{1,15}$/.test((h.textContent ?? "").trim()),
+    );
+    who = [nameEl?.textContent?.trim() ?? "", handleEl?.textContent?.trim() ?? ""]
+      .filter((t) => t && !isSeparator(t))
+      .join(" ");
+  }
+  const textEl = [...box.querySelectorAll(TEXT)].find((n) => ownIn(box, n));
   // links as their words: the description never carries a URL
   // X's "Show more" and buttons aren't the post's words
   const words = textEl?.cloneNode(true) as Element | undefined;
   words
-    ?.querySelectorAll(
-      '[data-testid="tweet-text-show-more-link"], button, [role="button"]',
-    )
+    ?.querySelectorAll('[data-testid="tweet-text-show-more-link"], button, [role="button"]')
     .forEach((el) => el.remove());
   const text = words
     ? htmlToText(words, { link: () => null, inlineDivs: true })

@@ -1,5 +1,32 @@
 import { isXHost } from '../sender';
 import { HANDLE_RE } from './envelope';
+import {
+  AVATAR,
+  AVATAR_CONTAINER,
+  EMBEDDED_TWEET,
+  HANDLE_SPAN,
+  HEADER_NAME,
+  NAME,
+  NOTIFICATION,
+  PRIMARY_COLUMN,
+  PROFILE_DESC,
+  PROFILE_ITEMS,
+  PROFILE_URL,
+  QUOTE,
+  TEXT,
+  TWEET,
+  TWEET_USER_AVATAR,
+  USER_NAME,
+  USER_ROW,
+  authorLink,
+  avatarHandleOf,
+  displayName,
+  isNestedArticle,
+  isOwn,
+  isPinned,
+  ownStatusIdOf,
+  textEl,
+} from '../dom/selectors';
 
 // first path segments on x.com that are app pages, not profiles
 const RESERVED = new Set([
@@ -21,13 +48,13 @@ export function handleFromTarget(target: Element | null, loc: { hostname: string
     const h = fromPath(href);
     if (h) return h;
   }
-  const article = target?.closest('article[data-testid="tweet"]');
+  const article = target?.closest(TWEET);
   if (article) {
-    const link = article.querySelector<HTMLAnchorElement>('[data-testid="User-Name"] a[href^="/"]');
+    const link = authorLink(article);
     const h = fromPath(link?.getAttribute('href'));
     if (h) return h;
   }
-  const notif = target?.closest('article[data-testid="notification"]');
+  const notif = target?.closest(NOTIFICATION);
   if (notif) {
     const slots = notificationSlots(notif);
     if (slots.length === 1) return slots[0]!.handle;
@@ -67,27 +94,26 @@ export type AnyBadgeSlot = BadgeSlot | AvatarSlot;
 
 /** Author handle and slot for a timeline tweet. */
 export function tweetSlot(article: Element): BadgeSlot | null {
-  const name = [...article.querySelectorAll('[data-testid="User-Name"]')].find((el) => {
-    const card = el.closest('div[role="link"]');
-    return !card || !article.contains(card);
-  });
-  const handle = fromPath(name?.querySelector('a[href^="/"]')?.getAttribute('href'));
-  if (!name || !handle) return null;
-  // the timestamp link: in the name row on timelines; on a tweet's own page X puts it under the text, so
-  // take the article's timestamp link outside any quoted tweet, by the same author
-  const own = (a: Element) => {
-    // an edited post's timestamp links to its edit history: `/<handle>/status/<id>/history`
-    const m = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,20})(?:\/history)?$/.exec(a.getAttribute('href') ?? '');
-    return m && m[1]!.toLowerCase() === handle.toLowerCase() ? m[2]! : null;
-  };
-  const inName = name.querySelector('a[href*="/status/"]');
-  const stamp = [...article.querySelectorAll('a[href*="/status/"]')].find((a) => a.querySelector('time') && !a.closest('div[role="link"]') && own(a));
-  // both by the tweet's author, so a link to another status can never name the post
-  const tweetId = (inName ? own(inName) : stamp && own(stamp)) ?? 'x';
-  // inside the display-name row, right after the name: on a tweet's own page X stacks the name
-  // and @handle rows, and a badge after both would sit on a line of its own
-  const row = name.firstElementChild;
-  const anchor = row && row.localName !== 'xmradar-badge' && row.querySelector('a[href^="/"]') ? row : name;
+  // legacy User-Name row (when present, preserve exact legacy anchor placement)
+  const legacyName = [...article.querySelectorAll(USER_ROW)].find((el) => isOwn(article, el));
+  const link = authorLink(article);
+  const handle = fromPath(link?.getAttribute('href'));
+  if (!link || !handle) return null;
+  // status id must belong to this tweet's own author (a stray link to another user's status never names the post)
+  const tweetId = ownStatusIdOf(article, handle) ?? 'x';
+  // inside the display-name row, right after the name and verified tick:
+  // - legacy DOM: first child row of User-Name
+  // - 2026-12 DOM: the inline flex span wrapping the display-name link and verified badge
+  let anchor: Element;
+  if (legacyName) {
+    const row = legacyName.firstElementChild;
+    anchor = row && row.localName !== 'xmradar-badge' && row.querySelector('a[href^="/"]') ? row : legacyName;
+  } else {
+    const nameBlock = displayName(article);
+    const nameLink = nameBlock?.closest<HTMLAnchorElement>('a[href^="/"]');
+    const row = nameLink?.parentElement ?? link.parentElement;
+    anchor = row && row.localName !== 'xmradar-badge' ? row : link;
+  }
   // only a well-formed id names a post; otherwise the Xap is a profile tip
   const statusId = /^[1-9]\d{0,19}$/.test(tweetId) ? tweetId : undefined;
   return { handle, key: `${tweetId}:${handle.toLowerCase()}`, anchor, article, pill: true, ...(statusId ? { statusId } : {}) };
@@ -105,7 +131,26 @@ export function articleViewSlot(article: Element, loc: { hostname: string; pathn
 }
 
 /** The profile header in the main column: X keeps it while it swaps in the next profile's text. */
-export const profileHeader = (doc: Document) => doc.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]') ?? doc.querySelector('[data-testid="UserName"]');
+export function profileHeader(doc: Document): HTMLElement | null {
+  const col = doc.querySelector(PRIMARY_COLUMN);
+  const named = col?.querySelector<HTMLElement>(USER_NAME) ?? doc.querySelector<HTMLElement>(USER_NAME);
+  if (named) return named;
+  // 2026-12 DOM: anchor on the profile header's H1 display name (inside main when present) and walk
+  // up to the nearest ancestor that also holds the "@handle" span and wraps no timeline articles.
+  // Anchoring on H1 avoids the left-nav account switcher, which also carries a font-semibold name + @handle.
+  const scope: ParentNode = doc.querySelector(PRIMARY_COLUMN) ?? doc;
+  const h1 = scope.querySelector<HTMLElement>(HEADER_NAME) ?? doc.querySelector<HTMLElement>(HEADER_NAME);
+  if (h1 && !h1.closest('nav') && !h1.closest(TWEET)) {
+    let anc: Element | null = h1.parentElement;
+    while (anc && anc !== doc.body) {
+      if (anc.querySelector(TWEET)) break;
+      const hasHandle = [...anc.querySelectorAll<HTMLElement>(HANDLE_SPAN)].some((s) => (s.textContent ?? '').trim().startsWith('@'));
+      if (hasHandle) return anc as HTMLElement;
+      anc = anc.parentElement;
+    }
+  }
+  return null;
+}
 
 /**
  * The profile header ("Name @handle" above the bio) on a profile page, only once it shows the page's
@@ -123,8 +168,13 @@ export function profileSlot(doc: Document, loc: { hostname: string; pathname: st
   for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n.textContent ?? '');
   const shown = texts.flatMap((t) => [...t.matchAll(/@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/g)].map((m) => m[1])).pop();
   if (shown?.toLowerCase() !== handle.toLowerCase()) return null;
-  // inside the display-name row, after the name and its check: the header stacks the name and @handle
-  // rows, and a badge beside both would sit past the wider one ("@handle Follows you")
+  // 2026-12 DOM: put the badge inline inside the H1's parent span (right after the name + verified tick),
+  // rather than appending to the vertical flex-col wrapper underneath @handle
+  const h1 = anchor.querySelector<HTMLElement>(HEADER_NAME);
+  if (h1?.parentElement && anchor.contains(h1.parentElement)) {
+    return { handle, key: `profile:${handle.toLowerCase()}`, anchor: h1.parentElement };
+  }
+  // legacy DOM: inside the display-name row, after the name and its check
   const name = anchor.querySelector('span')?.closest('div');
   const row = name && name !== anchor && name.parentElement && anchor.contains(name.parentElement) ? name.parentElement : anchor;
   return { handle, key: `profile:${handle.toLowerCase()}`, anchor: row };
@@ -137,7 +187,7 @@ export function hoverCardSlot(card: Element): BadgeSlot | null {
   const link = [...card.querySelectorAll<HTMLAnchorElement>('a[href^="/"][role="link"]')].find((a) => a.getAttribute('tabindex') !== '-1' && fromPath(a.getAttribute('href')) && /^\/[A-Za-z0-9_]{1,15}$/.test(a.getAttribute('href')!));
   const handle = fromPath(link?.getAttribute('href'));
   const row = link?.firstElementChild;
-  const avatar = card.querySelector<HTMLElement>(`[data-testid^="${AVATAR_PREFIX}"]`) ?? undefined;
+  const avatar = card.querySelector<HTMLElement>(AVATAR_CONTAINER) ?? card.querySelector<HTMLElement>('.x-avatar') ?? undefined;
   return handle && row ? { handle, key: `hover:${handle.toLowerCase()}`, anchor: row, ...(avatar ? { avatar } : {}) } : null;
 }
 
@@ -153,47 +203,81 @@ export function userCellSlot(cell: Element): BadgeSlot | null {
   const link = links.find((a) => a.getAttribute('tabindex') !== '-1' && a.getAttribute('href') === avatar);
   const handle = fromPath(avatar);
   const row = link?.firstElementChild;
-  const avatarEl = cell.querySelector<HTMLElement>(`[data-testid^="${AVATAR_PREFIX}"]`) ?? undefined;
+  const avatarEl = cell.querySelector<HTMLElement>(AVATAR_CONTAINER) ?? cell.querySelector<HTMLElement>('.x-avatar') ?? undefined;
   return handle && row ? { handle, key: `cell:${handle.toLowerCase()}`, anchor: row, ...(avatarEl ? { avatar: avatarEl } : {}) } : null;
 }
 
-const AVATAR_PREFIX = 'UserAvatar-Container-';
-
 /**
- * Quoted posts inside a tweet (`div[role="link"]` or any nested `[data-testid="User-Name"]` beyond the outer author):
- * X forbids nested `<a>` tags inside the quoted card, so the author handle comes from the card's
- * avatar container or `@handle` text when no link is present. Gets a pill and xo ring, never an action bar.
+ * Quoted posts inside a tweet (2026-12 `[data-slot="embedded-tweet-frame"]` / nested `div[role="link"]`,
+ * or legacy nested `[data-testid="User-Name"]` beyond the outer author). Gets a pill and xo ring, never an action bar.
  */
 export function quotedTweetSlots(article: Element): BadgeSlot[] {
   const out: BadgeSlot[] = [];
-  const outerName = article.querySelector('[data-testid="User-Name"]');
-  for (const name of article.querySelectorAll('[data-testid="User-Name"]')) {
-    if (name === outerName) continue;
-    const card = name.closest('div[role="link"]');
-    const scope = card && article.contains(card) ? card : null;
-    const linkHref = name.querySelector('a[href^="/"]')?.getAttribute('href');
-    const avatarContainer = scope?.querySelector<HTMLElement>(`[data-testid^="${AVATAR_PREFIX}"]`) ?? null;
-    const avatarHandle = avatarContainer?.getAttribute('data-testid')?.slice(AVATAR_PREFIX.length);
-    const textHandle = [...(name.textContent ?? '').matchAll(/@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/g)].map((m) => m[1]).pop();
-    const handle = fromPath(linkHref) ?? fromPath(avatarHandle ? `/${avatarHandle}` : null) ?? fromPath(textHandle ? `/${textHandle}` : null);
+  const legacyNames = [...article.querySelectorAll(USER_ROW)];
+  if (legacyNames.length > 0) {
+    const outerName = legacyNames[0];
+    for (const name of legacyNames) {
+      if (name === outerName) continue;
+      const card = name.closest(QUOTE);
+      const scope = card && article.contains(card) ? card : null;
+      const linkHref = name.querySelector('a[href^="/"]')?.getAttribute('href');
+      const avatarContainer = scope?.querySelector<HTMLElement>(AVATAR_CONTAINER) ?? null;
+      const avatarHandle = avatarContainer && avatarHandleOf(avatarContainer);
+      const textHandle = [...(name.textContent ?? '').matchAll(/@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/g)].map((m) => m[1]).pop();
+      const handle = fromPath(linkHref) ?? fromPath(avatarHandle ? `/${avatarHandle}` : null) ?? fromPath(textHandle ? `/${textHandle}` : null);
+      if (!handle) continue;
+      const row = name.firstElementChild;
+      const anchor = row && row.localName !== 'xmradar-badge' ? row : name;
+      const avatar = scope?.querySelector<HTMLElement>(TWEET_USER_AVATAR) ?? avatarContainer ?? undefined;
+      out.push({ handle, key: `quote:${handle.toLowerCase()}`, anchor, ...(avatar ? { avatar } : {}) });
+    }
+    return out;
+  }
+
+  // 2026-12 DOM: each quoted post sits in an embedded-tweet-frame (or nested div[role="link"]) inside the article
+  const seen = new Set<Element>();
+  const frames = [...article.querySelectorAll<HTMLElement>(EMBEDDED_TWEET), ...article.querySelectorAll<HTMLElement>('div[role="link"]')];
+  for (const frame of frames) {
+    if (seen.has(frame)) continue;
+    // skip quotes nested inside an already-matched quote frame
+    const parentQuote = frame.parentElement?.closest(QUOTE);
+    if (parentQuote && article.contains(parentQuote) && parentQuote !== frame) continue;
+    const inner = frame.querySelector(TWEET) ?? frame;
+    const nameBlock = [...inner.querySelectorAll<HTMLElement>(NAME)].find((n) => n.closest(QUOTE) === frame);
+    if (!nameBlock) continue;
+    seen.add(frame);
+
+    const link = authorLink(inner) ?? nameBlock.closest<HTMLAnchorElement>('a[href^="/"]');
+    const avatarContainer = frame.querySelector<HTMLElement>(AVATAR_CONTAINER);
+    const avatarHandle = avatarContainer && avatarHandleOf(avatarContainer);
+    const spanHandle = [...frame.querySelectorAll<HTMLElement>(HANDLE_SPAN)]
+      .filter((s) => s.closest(QUOTE) === frame && !s.closest(TEXT))
+      .map((s) => /@([A-Za-z0-9_]{1,15})/.exec((s.textContent ?? '').trim())?.[1])
+      .find(Boolean);
+    const handle =
+      fromPath(link?.getAttribute('href')) ??
+      fromPath(avatarHandle ? `/${avatarHandle}` : null) ??
+      fromPath(spanHandle ? `/${spanHandle}` : null);
     if (!handle) continue;
-    const row = name.firstElementChild;
-    const anchor = row && row.localName !== 'xmradar-badge' ? row : name;
-    const avatar = scope?.querySelector<HTMLElement>('[data-testid="Tweet-User-Avatar"]') ?? avatarContainer ?? undefined;
+
+    const nameLink = nameBlock.closest<HTMLAnchorElement>('a[href^="/"]');
+    const row = nameLink?.parentElement ?? nameBlock.firstElementChild;
+    const anchor = row && row.localName !== 'xmradar-badge' ? row : nameBlock;
+    const avatar = frame.querySelector<HTMLElement>(AVATAR) ?? avatarContainer ?? undefined;
     out.push({ handle, key: `quote:${handle.toLowerCase()}`, anchor, ...(avatar ? { avatar } : {}) });
   }
   return out;
 }
 
 /**
- * Notification rows on `/notifications` (`article[data-testid="notification"]`: likes, reposts, follows).
+ * Notification rows on `/notifications` (likes, reposts, follows).
  * Named actors get a pill inline inside their name link (`display: flex; flex-direction: row`) plus an xo ring
  * on their avatar; additional avatars in grouped rows ("Alice and 5 others…") get avatar-only xo ring slots.
  */
 export function notificationSlots(article: Element): AnyBadgeSlot[] {
   const avatars = new Map<string, { handle: string; el: HTMLElement }>();
-  for (const el of article.querySelectorAll<HTMLElement>(`[data-testid^="${AVATAR_PREFIX}"]`)) {
-    const raw = el.getAttribute('data-testid')?.slice(AVATAR_PREFIX.length) ?? '';
+  for (const el of article.querySelectorAll<HTMLElement>(AVATAR_CONTAINER)) {
+    const raw = avatarHandleOf(el) ?? '';
     const h = fromPath(`/${raw}`);
     if (!h) continue;
     const lower = h.toLowerCase();
@@ -203,7 +287,7 @@ export function notificationSlots(article: Element): AnyBadgeSlot[] {
   const named = new Set<string>();
   for (const a of article.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')) {
     if (a.getAttribute('tabindex') === '-1') continue;
-    if (a.closest('[data-testid="tweetText"]')) continue;
+    if (a.closest(TEXT)) continue;
     const href = a.getAttribute('href') ?? '';
     if (!/^\/[A-Za-z0-9_]{1,15}\/?$/.test(href)) continue;
     if (!(a.textContent ?? '').trim()) continue;
@@ -223,9 +307,6 @@ export function notificationSlots(article: Element): AnyBadgeSlot[] {
   }
   return out;
 }
-
-/** The pin icon of X's "Pinned" row; its label is localised, the icon isn't (PLAN-XCLAIMS §8). */
-const PIN_PATH = 'M13 21l-1 2-1-2v-5H4.5v-2.287';
 
 /** One place on a profile, read in full: `text` null means the place isn't there (no bio, no Website). */
 export interface ClaimRead {
@@ -250,15 +331,48 @@ export function profileClaimScope(doc: Document, loc: { hostname: string; pathna
   if (!isXHost(loc.hostname)) return null;
   const m = CLAIM_TABS.exec(loc.pathname);
   const handle = m ? fromPath(`/${m[1]}`) : null;
-  const column = doc.querySelector('[data-testid="primaryColumn"]');
+  const column = doc.querySelector(PRIMARY_COLUMN);
   if (!handle || !column) return null;
   const slot = profileSlot(doc, loc);
   if (!slot?.anchor || !column.contains(slot.anchor)) return null;
-  const items = column.querySelector('[data-testid="UserProfileHeader_Items"]');
-  if (!items) return { handle, bio: null, url: null };
-  const desc = column.querySelector('[data-testid="UserDescription"]');
-  const url = items.querySelector('[data-testid="UserUrl"]');
-  return { handle, bio: { text: desc ? (desc.textContent ?? '') : null }, url: { text: url ? (url.textContent ?? '') : null } };
+
+  // legacy DOM
+  const legacyItems = column.querySelector(PROFILE_ITEMS);
+  if (legacyItems) {
+    const desc = column.querySelector(PROFILE_DESC);
+    const url = legacyItems.querySelector(PROFILE_URL);
+    return { handle, bio: { text: desc ? (desc.textContent ?? '') : null }, url: { text: url ? (url.textContent ?? '') : null } };
+  }
+
+  // 2026-12 DOM: profile header container holds H1, bio (whitespace-pre-wrap), metadata row (with /<handle>/about join link and optional external Website link), and following/followers row
+  const h1 = column.querySelector<HTMLElement>(HEADER_NAME);
+  if (!h1) return { handle, bio: null, url: null };
+  let container: Element | null = h1.parentElement;
+  const aboutHref = `/${handle.toLowerCase()}/about`;
+  const followingHref = `/${handle.toLowerCase()}/following`;
+  while (container && container !== column) {
+    if (container.querySelector(TWEET)) {
+      container = null;
+      break;
+    }
+    const links = [...container.querySelectorAll<HTMLAnchorElement>('a[href]')];
+    const hasMeta = links.some((a) => {
+      const h = (a.getAttribute('href') ?? '').toLowerCase();
+      return h === aboutHref || h === followingHref;
+    });
+    if (hasMeta) break;
+    container = container.parentElement;
+  }
+  if (!container || container === column) return { handle, bio: null, url: null };
+  const desc = [...container.querySelectorAll<HTMLElement>('div[class*="whitespace-pre-wrap"][dir]')].find((d) => !d.closest(TWEET)) ?? null;
+  const aboutLink = [...container.querySelectorAll<HTMLAnchorElement>('a[href]')].find((a) => (a.getAttribute('href') ?? '').toLowerCase() === aboutHref);
+  const metaRow = aboutLink?.parentElement ?? container;
+  const urlLink = metaRow.querySelector<HTMLAnchorElement>('a[target="_blank"][href^="http"]');
+  return {
+    handle,
+    bio: { text: desc ? (desc.textContent ?? '') : null },
+    url: { text: urlLink ? (urlLink.textContent ?? '') : null },
+  };
 }
 
 export interface PinnedRead {
@@ -276,17 +390,14 @@ export interface PinnedRead {
  */
 export function pinnedPost(doc: Document, loc: { hostname: string; pathname: string }, handle: string): PinnedRead | null {
   if (!isXHost(loc.hostname) || !/^\/[A-Za-z0-9_]{1,15}\/?$/.test(loc.pathname) || fromPath(loc.pathname)?.toLowerCase() !== handle.toLowerCase()) return null;
-  const article = doc.querySelector('[data-testid="primaryColumn"] article[data-testid="tweet"]');
+  const col = doc.querySelector(PRIMARY_COLUMN);
+  const article = col ? [...col.querySelectorAll<HTMLElement>(TWEET)].find((a) => !isNestedArticle(a)) : undefined;
   if (!article) return null;
-  const ctx = article.querySelector('[data-testid="socialContext"]');
-  // the row's icon: the nearest block around the label that holds an svg, short of the author's name row
-  let row: Element | null = ctx;
-  while (row && row !== article && !row.querySelector('svg')) row = row.parentElement;
-  const icon = row && row !== article && !row.querySelector('[data-testid="User-Name"]') ? row.querySelector('svg path') : null;
-  const pinned = !!ctx && !ctx.closest('a') && !!icon?.getAttribute('d')?.startsWith(PIN_PATH);
+  const pinned = isPinned(article);
   const slot = tweetSlot(article);
   if (!pinned || slot?.handle.toLowerCase() !== handle.toLowerCase()) return { text: null, article };
-  // the post's own text: a quoted post sits in a role=link block with its own tweetText
-  const own = [...article.querySelectorAll('[data-testid="tweetText"]')].filter((t) => !t.closest('div[role="link"]'));
-  return { text: own.map((t) => t.textContent ?? '').join('\n'), ...(slot.statusId ? { tweetId: slot.statusId } : {}), article };
+  // the post's own text: a quoted post sits in its own nested role=link block, textEl skips it
+  const own = [...article.querySelectorAll(TEXT)].filter((t) => isOwn(article, t));
+  const text = own.length ? own.map((t) => t.textContent ?? '').join('\n') : (textEl(article)?.textContent ?? null);
+  return { text, ...(slot.statusId ? { tweetId: slot.statusId } : {}), article };
 }

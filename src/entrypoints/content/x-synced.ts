@@ -2,6 +2,7 @@ import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { ownStatusId } from '../../extractors/x';
 import { syncedLink, type SyncedPosts } from '../../nostr/synced';
 import { settingsItem, syncedMarkOn, syncedPostsItem } from '../../settings';
+import { CARET, TWEET, isOwn } from '../../dom/selectors';
 
 /**
  * A small "Nostr ✓" on posts copied to Nostr (PLAN-SYNCEDMARK), top right of the post, in front of
@@ -10,7 +11,6 @@ import { settingsItem, syncedMarkOn, syncedPostsItem } from '../../settings';
  */
 
 export const SYNCED_TAG = 'xmradar-synced';
-const TWEET = 'article[data-testid="tweet"]';
 const STYLE =
   ':host{all:initial;display:inline-flex;align-items:center;margin-right:4px}' +
   'a{font:600 12px/1 system-ui,-apple-system,sans-serif;color:#8e5cf7;background:rgba(142,92,247,.12);' +
@@ -21,7 +21,9 @@ const STYLE =
  * something besides it (X wraps each button on its own). Null for a quoted post, or with no "More".
  */
 export function topRightRow(article: Element): Element | null {
-  const caret = [...article.querySelectorAll('[data-testid="caret"]')].find((c) => c.closest(TWEET) === article);
+  const caret = [...article.querySelectorAll(CARET)].find(
+    (c) => c.closest(TWEET) === article && isOwn(article, c) && !c.closest('[role="group"]'),
+  );
   let box = caret?.parentElement ?? null;
   while (box && box !== article && box.childElementCount < 2) box = box.parentElement;
   return box && box !== article ? box : null;

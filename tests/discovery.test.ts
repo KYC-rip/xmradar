@@ -357,6 +357,27 @@ describe('badge slots', () => {
     // an account that follows you: "Follows you" runs on in textContent ("@Mr_XMR_Follows you", seen 2026-10-30)
     expect(profileSlot(header('@Mr_XMR_</span><span>Follows you'), { hostname: 'x.com', pathname: '/Mr_XMR_' })).toMatchObject({ handle: 'Mr_XMR_' });
   });
+  it('finds the 2026-12 testid-less H1 header past a sidebar account switcher (own and others’ profiles)', () => {
+    const doc = makeDoc(
+      'https://x.com/Alice',
+      `<div id="grid">` +
+        `<nav id="side"><button><div class="font-semibold" dir="auto">CyberSatoshi</div><span dir="ltr">@XBToshi</span></button></nav>` +
+        `<main><div class="@container mb-4 flex flex-col gap-3 px-4" id="hdr">` +
+        `<div class="min-w-0 flex flex-col items-start" id="nameRow">` +
+        `<span class="max-w-full min-w-0" id="h1Wrap"><h1 class="max-w-full text-headline1 font-semibold text-primary inline" dir="auto">Alice</h1></span>` +
+        `<span class="flex max-w-full min-w-0 items-center gap-2 min-h-5"><span dir="ltr">@Alice</span></span>` +
+        `</div></div>` +
+        `<article><a href="/Alice"><div class="font-semibold" dir="auto">Alice</div></a><a href="/Alice"><span dir="ltr">@Alice</span></a></article>` +
+        `</main>` +
+        `</div>`,
+    );
+    const slot = profileSlot(doc, { hostname: 'x.com', pathname: '/Alice' });
+    expect(slot).toMatchObject({ handle: 'Alice', key: 'profile:alice' });
+    // anchored inline inside the H1 wrapper span (next to name + check), never the sidebar or the vertical flex-col container
+    expect(slot!.anchor.id).toBe('h1Wrap');
+    expect(slot!.anchor.querySelector('article')).toBeNull();
+    expect(slot!.anchor.querySelector('h1')).not.toBeNull();
+  });
   it("puts the profile badge in the name row, not beside the name and @handle rows (X's layout, 2026-11-03)", () => {
     const doc = makeDoc(
       'https://x.com/XmrDubai',

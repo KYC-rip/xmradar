@@ -1,6 +1,7 @@
 import { aiTagsItem } from '../../settings';
 import { sendToBackground } from '../../messaging';
 import { lostEntities, xLength, WRITE_MAX_CHARS, type WriteMode, type WriteResult } from '../../ai/writing-text';
+import { EDITOR, GIF_BUTTON, GROK_SELECTORS, TOOLBAR } from '../../dom/selectors';
 
 /**
  * Writing help in X's composer (PLAN-XPROOFREAD): a pen in the toolbar opens a small panel that proofreads,
@@ -11,14 +12,7 @@ import { lostEntities, xLength, WRITE_MAX_CHARS, type WriteMode, type WriteResul
 export const WRITE_BUTTON = 'xmradar-write-btn';
 export const GROK_HIDE_STYLE_ID = 'xmradar-hide-composer-grok';
 const GROK_HIDE_CSS =
-  [
-    '[data-testid="toolBar"] [role="presentation"]:has([aria-label*="Grok" i], [data-testid*="grok" i], [href*="grok.com" i], [href*="/i/grok" i])',
-    '[data-testid="toolBar"] button[aria-label*="Grok" i]',
-    '[data-testid="toolBar"] a[aria-label*="Grok" i]',
-    '[data-testid="toolBar"] [data-testid*="grok" i]',
-    '[data-testid="toolBar"] a[href*="grok.com" i]',
-    '[data-testid="toolBar"] a[href*="/i/grok" i]',
-  ].join(',\n') +
+  GROK_SELECTORS.join(',\n') +
   ' { display: none !important; }\n' +
   `.${WRITE_BUTTON} button:focus-visible { outline: 2px solid rgb(29,155,240); outline-offset: 1px; }`;
 
@@ -32,7 +26,6 @@ export function hideComposerGrok(doc: Document = document): () => void {
   (doc.head ?? doc.documentElement)?.append(style);
   return () => style.remove();
 }
-const EDITOR = '[data-testid^="tweetTextarea_"][contenteditable="true"], [data-testid^="tweetTextarea_"] [contenteditable="true"], textarea[data-testid^="tweetTextarea_"]';
 const MODES: { mode: WriteMode; label: string }[] = [
   { mode: 'proofread', label: 'Proofread' },
   { mode: 'shorten', label: 'Shorten' },
@@ -480,7 +473,7 @@ export function startWriting(ctx: { onInvalidated(cb: () => void): void }, deps:
     const enabled = 'button[aria-label]:not([disabled]):not([aria-disabled="true"]):not([aria-label="Previous"]):not([aria-label="Next"]) svg';
     const theirs =
       toolbar.querySelector('button[aria-label="Add emoji"]:not([disabled]):not([aria-disabled="true"]) svg') ??
-      toolbar.querySelector('button[data-testid="gifSearchButton"]:not([disabled]):not([aria-disabled="true"]) svg') ??
+      toolbar.querySelector(GIF_BUTTON) ??
       toolbar.querySelector(enabled);
     if (theirs) {
       const c = getComputedStyle(theirs).color;
@@ -518,7 +511,7 @@ export function startWriting(ctx: { onInvalidated(cb: () => void): void }, deps:
   const scan = () => {
     timer = undefined;
     if (!on) return;
-    for (const tb of doc.querySelectorAll('[data-testid="toolBar"]')) addTo(tb);
+    for (const tb of doc.querySelectorAll(TOOLBAR)) addTo(tb);
   };
   const schedule = () => {
     timer ??= setTimeout(scan, 250);

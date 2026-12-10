@@ -1,6 +1,7 @@
 import { MONERO_OUTER, MONERO_PARTS, MONERO_VIEWBOX } from '../../identity/badge-look';
 import type { XapTotals } from '../../messaging';
 import { parseXmr, shortXmr } from '../../xap/amount';
+import { REPLY_ACTION, SHARE_BUTTON, TWEET_BODY } from '../../dom/selectors';
 
 /**
  * The Xap button in a tweet's action bar (PLAN-XAP): a clone of X's reply button, so it gets X's
@@ -20,12 +21,12 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export function actionBars(article: Element): Element[] {
   // on a tweet's page, X nests the article body (and its top bar) in an article of its own inside the
   // tweet, so a bar belongs to its nearest tweet; on the article reading page there is no tweet around it
-  const owner = (g: Element) => g.closest('article[data-testid="tweet"]') ?? g.closest('article');
+  const owner = (g: Element) => g.closest(TWEET_BODY) ?? g.closest('article');
   return [...article.querySelectorAll('[role="group"]')].filter(
     (g) =>
       owner(g) === article &&
-      !!g.querySelector('[data-testid="reply"]') &&
-      !!g.lastElementChild?.querySelector('button[aria-haspopup="menu"]:not([data-testid]), button[aria-label*="share" i]:not([data-testid])'),
+      !!g.querySelector(REPLY_ACTION) &&
+      !!g.lastElementChild?.querySelector(SHARE_BUTTON),
   );
 }
 
@@ -138,7 +139,7 @@ export function insertXap(article: Element, opts: XapOpts): HTMLElement | null {
 }
 
 function insertInBar(bar: Element, opts: XapOpts): HTMLElement | null {
-  const reply = bar.querySelector('[data-testid="reply"]');
+  const reply = bar.querySelector(REPLY_ACTION);
   const template = reply?.parentElement;
   if (!reply || !template || template.parentElement !== bar || !bar.lastElementChild) return null;
   const wrap = template.cloneNode(true) as HTMLElement;
@@ -158,8 +159,9 @@ function insertInBar(bar: Element, opts: XapOpts): HTMLElement | null {
   const icon = moneroIcon(svg);
   icon.setAttribute(XAP_ATTR, 'xap-icon');
   svg?.replaceWith(icon);
-  // X's counter span keeps its classes; its contents become ours
-  const counter = btn.querySelector('span');
+  // X's counter span keeps its classes; its contents become ours (skip any outer pill span wrapping the icon)
+  const spans = [...btn.querySelectorAll('span')].filter((s) => !s.contains(icon));
+  const counter = spans.find((s) => s.childElementCount === 0) ?? spans[0];
   if (counter) {
     counter.replaceChildren();
     counter.setAttribute(XAP_ATTR, 'xap-count');

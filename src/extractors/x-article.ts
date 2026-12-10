@@ -1,6 +1,14 @@
 import { htmlToMarkdown } from './html-to-markdown';
 import type { ExtractedArticle, ExtractedImage, Extractor } from './types';
 import { fullSizeTwimg } from './x';
+import {
+  ARTICLE_COVER_IMG,
+  ARTICLE_RICH_BODY,
+  ARTICLE_RICH_TEXT,
+  ARTICLE_TITLE,
+  READ_VIEW,
+  TWEET,
+} from '../dom/selectors';
 
 const STATUS_PATH = /^\/([A-Za-z0-9_]{1,15})\/(?:status|article)\/(\d{1,20})(?:\/|$)/;
 const TWITTER_EPOCH = 1288834974657n;
@@ -33,18 +41,16 @@ interface ArticleParts {
   cover: Element | null;
 }
 
-const READ_VIEW = 'article[data-testid="twitterArticleReadView"]';
-
 /** Logged in: Draft.js read view. X nests it in the tweet, which is what the share menu hands over. */
 function loggedInParts(target: Element): ArticleParts | null {
-  const view = target.closest(READ_VIEW) ?? target.closest('article[data-testid="tweet"]')?.querySelector(READ_VIEW);
+  const view = target.closest(READ_VIEW) ?? target.closest(TWEET)?.querySelector(READ_VIEW);
   if (!view) return null;
-  const rich = view.querySelector('[data-testid="longformRichTextComponent"]');
-  const body = rich?.querySelector('[data-contents]') ?? rich ?? null;
-  const title = view.querySelector('[data-testid="twitter-article-title"]');
+  const rich = view.querySelector(ARTICLE_RICH_TEXT);
+  const body = rich?.querySelector(ARTICLE_RICH_BODY) ?? rich ?? null;
+  const title = view.querySelector(ARTICLE_TITLE);
   // the cover is the photo above the title, outside the body
   const cover =
-    [...view.querySelectorAll('[data-testid="tweetPhoto"] img')].find(
+    [...view.querySelectorAll(ARTICLE_COVER_IMG)].find(
       (img) => !body?.contains(img) && (!title || img.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING),
     ) ?? null;
   return { title, body, cover };

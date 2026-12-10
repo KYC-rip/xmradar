@@ -1,4 +1,5 @@
 import { sendToBackground } from '../../messaging';
+import { LIKE_STATE, READ_VIEW, TWEET, UNLIKE_STATE, isNestedArticle } from '../../dom/selectors';
 import { ownStatusId } from '../../extractors/x';
 import { XAP_ATTR, XAP_SELECTOR, actionBar, actionBars } from './x-xap';
 import { noteXoSent } from './x-setup-card';
@@ -239,7 +240,8 @@ export function insertXo(article: Element, opts: XoOpts): HTMLElement[] {
     const icon = xoIcon(old);
     icon.setAttribute(XAP_ATTR, 'xo-icon');
     old?.replaceWith(icon);
-    const counter = btn.querySelector('span');
+    const spans = [...btn.querySelectorAll('span')].filter((s) => !s.contains(icon));
+    const counter = spans.find((s) => s.childElementCount === 0) ?? spans[0];
     if (counter) {
       counter.replaceChildren();
       counter.setAttribute(XAP_ATTR, 'xo-count');
@@ -366,15 +368,15 @@ function chargeRing(icon: SVGSVGElement): HTMLElement | null {
 
 /** The post's own like button on X, found again by its status id (X recycles post nodes while a send is out). */
 export function likeButtonFor(post: string, doc: Document = document): HTMLElement | null | 'liked' {
-  let article = [...doc.querySelectorAll('article[data-testid="tweet"]')].find((a) => ownStatusId(a) === post);
+  let article = [...doc.querySelectorAll(TWEET)].find((a) => !isNestedArticle(a) && ownStatusId(a) === post);
   if (!article) {
     const m = /^\/[A-Za-z0-9_]{1,15}\/article\/([1-9]\d{0,19})(?:\/|$)/.exec(doc.location?.pathname ?? '');
-    if (m?.[1] === post) article = doc.querySelector('article[data-testid="twitterArticleReadView"]') ?? undefined;
+    if (m?.[1] === post) article = doc.querySelector(READ_VIEW) ?? undefined;
   }
   const bar = article ? actionBar(article) : null;
   if (!bar) return null;
-  if (bar.querySelector('[data-testid="unlike"]')) return 'liked';
-  return bar.querySelector<HTMLElement>('[data-testid="like"]');
+  if (bar.querySelector(UNLIKE_STATE)) return 'liked';
+  return bar.querySelector<HTMLElement>(LIKE_STATE);
 }
 
 /** Presses X's own like on the post, as the user's click would; says whether it took. */
