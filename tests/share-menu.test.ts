@@ -280,6 +280,33 @@ describe('2026-12 bare role=menu share portal', () => {
     expect(injected.parentElement?.parentElement).toBe(scroller);
     expect(scroller.children.length).toBe(6);
   });
+
+  it('injects immediately when Base UI opens the menu on mousedown BEFORE click fires (zero post-click mutations)', () => {
+    const { doc, share } = setup();
+    const { m } = menuFor(doc);
+    // Simulate Base UI opening the menu on mousedown before click arrives:
+    share.setAttribute('aria-expanded', 'true');
+    doc.body.append(bareMenu(doc));
+    // Now click fires with zero subsequent DOM mutations:
+    m.onClick(click(share), true);
+    expect(item(doc).length).toBe(1);
+    expect(item(doc)[0]!.textContent).toBe('Copy to Nostr');
+  });
+
+  it('injects on pointerdown even if the pointer drifts off the button and click never fires', async () => {
+    const { doc, share } = setup();
+    const { m } = menuFor(doc);
+    const down = new Event('pointerdown', { bubbles: true, cancelable: true });
+    Object.defineProperty(down, 'target', { value: share });
+    m.onClick(down, true);
+    share.setAttribute('aria-expanded', 'true');
+    doc.body.append(bareMenu(doc));
+    await settle();
+    expect(item(doc).length).toBe(1);
+    // Clicking the expanded button on pointerdown (to close) does not duplicate or break it:
+    m.onClick(down, true);
+    expect(item(doc).length).toBe(1);
+  });
 });
 
 describe('share-menu background checks', () => {

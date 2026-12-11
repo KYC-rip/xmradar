@@ -26,13 +26,15 @@ function postIdOf(el: Element, doc: Document): string | null {
   return ownStatusId(el) ?? (el.matches(ARTICLE_VIEW) ? articleIdFromPath(doc.location?.pathname) : null);
 }
 
-/** The share button a click landed on: the last button of a tweet's or article's action bar, untagged. */
+/** The share button a click landed on: an explicit `data-engagement-action="share"` button or the last untagged button of a post's action bar. */
 export function shareButtonOf(target: EventTarget | null): HTMLButtonElement | null {
   const btn = target instanceof Element ? target.closest('button') : null;
   if (!btn?.matches(SHARE_BUTTON)) return null;
   const bar = btn.closest(`:is(${POST_CONTAINER}) [role="group"]`);
-  const buttons = bar?.querySelectorAll('button');
-  return buttons && buttons[buttons.length - 1] === btn ? btn : null;
+  if (!bar) return null;
+  if (btn.getAttribute('data-engagement-action') === 'share') return btn;
+  const buttons = bar.querySelectorAll('button');
+  return buttons[buttons.length - 1] === btn ? btn : null;
 }
 
 /** The tweet or article view with this status ID, preferring the one around `near` (X recycles tweet nodes). */
@@ -272,12 +274,23 @@ export function shareMenu(doc: Document, request: () => Promise<unknown>, now = 
       if (!trusted) return;
       const button = shareButtonOf(e.target);
       if (!button) return;
+      // On pointerdown while already expanded, the user is closing the open menu rather than opening it.
+      if (e.type === 'pointerdown' && button.getAttribute('aria-expanded') === 'true') return;
       // a new share click restarts everything
       stopWatching();
       const tweetId = postIdOf(button.closest(POST_CONTAINER)!, doc);
       const priorSheets = new Set(doc.querySelectorAll(SHEET_SELECTOR));
       pending = tweetId ? { button, tweetId, at: now(), priorSheets, sheet: null } : null;
       if (!pending) return;
+      // 2026-12 X (Base UI) opens the share menu on mousedown BEFORE click fires, so by the time
+      // click arrives the menu may already be mounted and settled with no further DOM mutations.
+      // Only stop here when the matched menu is genuinely fresh (no item injected yet); if an old
+      // menu with our item is still in the DOM about to be replaced, keep watching for the new one.
+      const immediate = openMenu();
+      if (immediate && !immediate.list.querySelector(`[${ITEM_ATTR}]`)) {
+        addItem(immediate);
+        return;
+      }
       observer = new MutationObserver(() => {
         const match = openMenu();
         if (!match) return;

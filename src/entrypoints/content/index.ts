@@ -45,8 +45,12 @@ export default defineContentScript({
       // a settings read can resolve after the script was invalidated
       if (on && !share && alive) {
         share = shareMenu(document, () => sendToBackground({ type: 'share-menu-copy' }));
+        // Listen to pointerdown as well as click: 2026-12 X (Base UI) opens its share portal on
+        // mousedown before click fires (and even if the pointer drifts off the button before mouseup).
+        document.addEventListener('pointerdown', onShareClick, true);
         document.addEventListener('click', onShareClick, true);
       } else if (!on && share) {
+        document.removeEventListener('pointerdown', onShareClick, true);
         document.removeEventListener('click', onShareClick, true);
         share.stop();
         share = null;

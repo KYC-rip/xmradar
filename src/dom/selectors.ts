@@ -19,8 +19,8 @@ export const TWEET = 'article';
 /** Nearest tweet article that is NOT a nested X Article reading view. */
 export const TWEET_BODY = 'article:not([data-testid="twitterArticleReadView"])';
 
-/** Wrapper X puts around each timeline tweet (parent of `<article>`): `div[role=link][data-href="/<user>/status/<id>"]`. */
-export const TWEET_WRAPPER = 'div[role="link"][data-href]';
+/** Wrapper X puts around each timeline tweet (parent of `<article>`): `div[role=link|article][data-href="/<user>/status/<id>"]`. */
+export const TWEET_WRAPPER = 'div[role="link"][data-href], div[role="article"][data-href]';
 
 /** Quoted-tweet container on the 2026-12 DOM. */
 export const EMBEDDED_TWEET = '[data-slot="embedded-tweet-frame"]';
@@ -81,8 +81,8 @@ export const PRIMARY_COLUMN = '[data-testid="primaryColumn"], main';
 export const USER_NAME = '[data-testid="UserName"]';
 export const HEADER_NAME = 'h1[class*="font-semibold"][dir="auto"]';
 
-/** Share dropdown: legacy `Dropdown` container or 2026-12 bare `[role="menu"]` portal under `<body>`. */
-export const DROPDOWN_MENU = '[role="menu"] [data-testid="Dropdown"], [role="menu"]';
+/** Share dropdown: legacy `Dropdown` container or 2026-12 bare `[role="menu"]` portal under `<body>` (ignoring closing portals). */
+export const DROPDOWN_MENU = '[role="menu"] [data-testid="Dropdown"], [role="menu"][data-share-menu]:not([data-closed]), [role="menu"]:not([data-closed])';
 
 // ------------------------------------------------- legacy / secondary-surface anchors
 
