@@ -2,6 +2,7 @@ import { htmlToMarkdown } from './html-to-markdown';
 import type { ExtractedArticle, ExtractedImage, Extractor } from './types';
 import { fullSizeTwimg } from './x';
 import {
+  ARTICLE_BODY,
   ARTICLE_COVER_IMG,
   ARTICLE_RICH_BODY,
   ARTICLE_RICH_TEXT,
@@ -47,6 +48,7 @@ function loggedInParts(target: Element): ArticleParts | null {
   if (!view) return null;
   const rich = view.querySelector(ARTICLE_RICH_TEXT);
   const body = rich?.querySelector(ARTICLE_RICH_BODY) ?? rich ?? null;
+  if (!body) return null;
   const title = view.querySelector(ARTICLE_TITLE);
   // the cover is the photo above the title, outside the body
   const cover =
@@ -78,10 +80,40 @@ function loggedOutParts(target: Element, doc: Document): ArticleParts | null {
   };
 }
 
+/** 2026-12 X Article: semantic HTML inside `<article>` with `.x-article-body`, `<h1>` title, and cover image above `<h1>`. */
+function semanticParts(target: Element, doc: Document): ArticleParts | null {
+  const art = target.closest(TWEET);
+  // When targeting a specific <article> (e.g. a reply below the article), only match if THAT article holds the body.
+  const body =
+    (art ? art.querySelector(ARTICLE_BODY) : target.closest(ARTICLE_BODY)) ??
+    (!art
+      ? [...doc.querySelectorAll(ARTICLE_BODY)].find((b) => {
+          let r: Element | null = b.parentElement;
+          while (r && r !== doc.body && !r.querySelector('h1')) r = r.parentElement;
+          return !!r && r !== doc.body && r.contains(target);
+        })
+      : null);
+  if (!body) return null;
+  let root: Element | null = body.parentElement;
+  const stop = art?.parentElement ?? doc.body;
+  while (root && root !== stop && !root.querySelector('h1')) root = root.parentElement;
+  if (!root || root === stop) root = art ?? body.parentElement;
+  if (!root || !(art ?? root).contains(target)) return null;
+  const title = [...root.querySelectorAll('h1')].find((h) => !body.contains(h)) ?? null;
+  const cover =
+    [...root.querySelectorAll('img')].find(
+      (img) =>
+        !body.contains(img) &&
+        (img.getAttribute('alt') === 'Article cover image' || /pbs\.twimg\.com\/media\//.test(img.getAttribute('src') ?? '')) &&
+        (!title || !!(img.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    ) ?? null;
+  return { title, body, cover };
+}
+
 export function extractArticle(target: Element, doc: Document): { article: ExtractedArticle; sourceUrl: string } | null {
   const path = STATUS_PATH.exec(doc.location.pathname);
   if (!path) return null; // no stable ID to replace the article by
-  const parts = loggedInParts(target) ?? loggedOutParts(target, doc);
+  const parts = loggedInParts(target) ?? semanticParts(target, doc) ?? loggedOutParts(target, doc);
   if (!parts?.body) return null;
   const title = (parts.title?.textContent ?? '').replace(/\s+/g, ' ').trim();
   if (!title) return null;

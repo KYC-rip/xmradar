@@ -87,7 +87,7 @@ export const DROPDOWN_MENU = '[role="menu"] [data-testid="Dropdown"], [role="men
 // ------------------------------------------------- legacy / secondary-surface anchors
 
 export const APP_TAB_PROFILE_LINK = 'a[data-testid="AppTabBar_Profile_Link"]';
-export const READ_VIEW = 'article[data-testid="twitterArticleReadView"]';
+export const READ_VIEW = 'article[data-testid="twitterArticleReadView"], article:has(.x-article-body)';
 export const NOTIFICATION = 'article[data-testid="notification"]';
 export const USER_CELL = '[data-testid="UserCell"]';
 export const HOVER_CARD = '[data-testid="HoverCard"]';
@@ -99,6 +99,7 @@ export const TWEET_USER_AVATAR = '[data-testid="Tweet-User-Avatar"]';
 export const PLACEMENT_TRACKING = '[data-testid="placementTracking"]';
 export const CARD_LINK = '[data-testid="card.wrapper"] a[href]';
 export const ARTICLE_LINK = 'a[href*="/article/"]';
+export const ARTICLE_BODY = '.x-article-body';
 export const ARTICLE_RICH_TEXT = '[data-testid="longformRichTextComponent"]';
 export const ARTICLE_RICH_BODY = '[data-contents]';
 export const ARTICLE_TITLE = '[data-testid="twitter-article-title"]';

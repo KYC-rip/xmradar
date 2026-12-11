@@ -39,6 +39,47 @@ describe('X Article from the share menu', () => {
     expect(fallback).toBe(false);
     expect(post.article?.title).toBe('The Web-App Cash Register Nobody Can Delist');
   });
+
+  it('extracts 2026-12 semantic X Articles (.x-article-body) with title, cover, and figure images without hijacking replies', () => {
+    const artUrl = 'https://x.com/XBToshi/status/2130307283985056069';
+    const doc = makeDoc(
+      artUrl,
+      `<main>
+        <article id="main-article" class="flex flex-col gap-1">
+          <div class="relative flex flex-col">
+            <a class="x-image-shimmer"><img alt="Article cover image" src="https://pbs.twimg.com/media/HZBfBxvbcAA5fVD?format=jpg&name=medium"></a>
+            <h1 class="font-article">The Post-Quantum Reality Check: BTC/ETH/SOL/XMR/ZEC</h1>
+            <div class="mt-7"><div class="x-article-body"><div class="contents">
+              <p class="font-article">For years, <strong>post-quantum crypto</strong> was treated as a 2035 problem.</p>
+              <figure class="my-6"><a href="/XBToshi/article/2130307283985056069/media/1"><img alt="" src="https://pbs.twimg.com/media/HZBe0hFbsAAAp7k.jpg"></a></figure>
+              <h3 class="font-article">1. Ethereum</h3>
+              <ul><li>Direction &amp; Progress: active consensus testing.</li></ul>
+            </div></div></div>
+          </div>
+        </article>
+        <div role="article" data-href="/other/status/999"><article id="reply" role="none">
+          <span><a href="/other"><div class="font-semibold" dir="auto">Other</div></a></span>
+          <a href="/other"><span dir="ltr">@other</span></a>
+          <div class="whitespace-pre-wrap" dir="auto">Great writeup!</div>
+        </article></div>
+      </main>`,
+    );
+    const { post, fallback } = extractPost(doc.getElementById('main-article')!, doc);
+    expect(fallback).toBe(false);
+    expect(post.article).toBeDefined();
+    expect(post.article!.id).toBe('2130307283985056069');
+    expect(post.article!.title).toBe('The Post-Quantum Reality Check: BTC/ETH/SOL/XMR/ZEC');
+    expect(post.article!.cover).toEqual({ url: 'https://pbs.twimg.com/media/HZBfBxvbcAA5fVD?format=jpg&name=orig' });
+    expect(post.article!.images).toEqual([{ url: 'https://pbs.twimg.com/media/HZBe0hFbsAAAp7k.jpg?name=orig' }]);
+    expect(post.article!.markdown).toContain('**post-quantum crypto**');
+    expect(post.article!.markdown).toContain('![](https://pbs.twimg.com/media/HZBe0hFbsAAAp7k.jpg?name=orig)');
+    expect(post.article!.markdown).toContain('### 1\\. Ethereum');
+    expect(post.article!.markdown).toContain('- Direction \\& Progress: active consensus testing.');
+    // Clicking Copy to Nostr on a reply below the article must NOT extract the article instead of the reply
+    const replyRes = extractPost(doc.getElementById('reply')!, doc);
+    expect(replyRes.post.article).toBeUndefined();
+    expect(replyRes.post.text).toBe('Great writeup!');
+  });
 });
 
 describe('X Article, logged in (Draft.js)', () => {
