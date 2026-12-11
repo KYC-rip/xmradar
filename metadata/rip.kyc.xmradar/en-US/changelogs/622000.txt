@@ -1,0 +1,2 @@
+- Full 2026-12 X DOM compatibility: restored badges, H1 profile headers, timeline eviction re-mounts, Xap/xo buttons, Share menu Copy to Nostr, embedded videos, t.co link cards, X Articles, and composer writing help.
+- Clean quote screenshots (hides fading X menus and timestamps), new timeline scroll-back toggle, Android share/deep-link opening for X links, and distinct xo sender counts in badge tooltips.

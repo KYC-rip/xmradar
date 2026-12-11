@@ -3,6 +3,13 @@
 What changed in each XMRadar release. Downloads, checksums and build provenance are on the
 [releases page](https://github.com/KYC-rip/xmradar/releases).
 
+## 0.6.22
+
+- **2026-12 X (`x-web`) compatibility across Chrome, Firefox, and Android.** Rebuilt XMRadar's DOM selectors and observers in dual-mode so badges, H1 profile headers, virtualized timeline re-mounts, Xap/xo action buttons, Base UI share-menu **Copy to Nostr** portals, embedded videos, `t.co` link preview cards, semantic X Articles (`.x-article-body`), and the composer writing-help button all work reliably on X's redesigned markup while keeping legacy X compatibility.
+- **Clean quote screenshots & timeline scroll-back toggle.** Hid open/fading X share menus (`[role="menu"]` with transitions disabled across two animation frames) and 2026-12 quote timestamps during quote-tweet capture, and added **Options → Copying to Nostr → Scroll to the post just copied to Nostr on timeline** (on by default; turn off to stay in place when copying multiple posts).
+- **Android share-sheet & deep-link opening for X links.** Added an **Open in XMRadar** share target for `text/plain` plus `xmradar://open?url=…` and `https://x.com` / `twitter.com` deep-link handling with strict HTTPS/host validation into the isolated X compartment.
+- **Distinct `xo` sender count in X badge tooltips.** Badge tooltips on X now show how many distinct Monero people sent `xo`s to an account alongside its verified and claimed Xap totals.
+
 ## 0.6.21
 
 - **Optional, progressive, choice-first setup.** Removed the unsolicited 5-second setup nag on X so users who only want to view badges, tip others, or use Swap Guard get zero popups. Setup now opens with 3 clear choices (**Just browse & view badges**, **Private key only** with 1-click local key / signer / `nsec` import and no proof tweet, or **Public Monero tip badge on X**), tucks raw JSON event diffs inside expandable technical details, and defers any contextual setup offer until the user actively sends an `xo`.
