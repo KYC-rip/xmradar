@@ -306,4 +306,33 @@ describe('2026-12 live X DOM captures', () => {
     });
     expect(findProofTweet(doc, 'XBToshi', npub)).toBe('777');
   });
+
+  it('2026-12 automated-account post: skips secondary "Automated by @handle" label and extracts real body', () => {
+    const doc = makeDoc(
+      'https://x.com/kyc_rip/status/2131181930054144430',
+      `<main><div role="article" data-href="/kyc_rip/status/2131181930054144430"><article id="auto">
+        <div>
+          <a href="/kyc_rip"><div class="max-w-full text-body font-semibold text-primary block truncate min-w-0" dir="auto">KYC.rip - No-KYC Swap Aggregator</div></a>
+          <a href="/kyc_rip"><span dir="ltr">@kyc_rip</span></a>
+        </div>
+        <div class="text-body text-secondary flex min-w-0 items-start gap-1">
+          <div class="min-w-0">
+            <div class="max-w-full text-body font-normal text-secondary whitespace-pre-wrap wrap-anywhere" dir="auto">
+              <span>Automated by </span><span><a href="/XBToshi">@XBToshi</a></span>
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-col gap-3">
+          <div class="max-w-full text-lead font-normal text-primary whitespace-pre-wrap letterforms-chirp wrap-anywhere" dir="auto" lang="en">"Monero has no cap, so it inflates forever." It has tail emission: 0.6 XMR per block.</div>
+        </div>
+      </article></div></main>`,
+    );
+    const art = doc.getElementById('auto')!;
+    const extracted = xExtractor.extract(art, doc);
+    expect(extracted).not.toBeNull();
+    expect(extracted!.text).toContain('Monero has no cap');
+    expect(extracted!.text).not.toContain('Automated by');
+    expect(extracted!.sourceUrl).toBe('https://x.com/kyc_rip/status/2131181930054144430');
+    expect(authorLink(art)?.getAttribute('href')).toBe('/kyc_rip');
+  });
 });

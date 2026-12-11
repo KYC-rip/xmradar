@@ -29,10 +29,13 @@ export const EMBEDDED_TWEET = '[data-slot="embedded-tweet-frame"]';
 export const QUOTE = `${EMBEDDED_TWEET}, div[role="link"]`;
 
 /**
- * Tweet text block (2026-12: `div[class*="whitespace-pre-wrap"][dir]`; legacy: `div[data-testid="tweetText"]`).
- * Note: `[lang]` is omitted because X only sets it when language detection fires.
+ * Tweet text block (2026-12: `div[class*="whitespace-pre-wrap"][dir]:not([class*="text-secondary"])`;
+ * legacy: `div[data-testid="tweetText"]`).
+ * Note: `[lang]` is omitted because X only sets it when language detection fires; `text-secondary`
+ * excludes sub-labels such as `"Automated by @handle"` that sit above the post body.
  */
-export const TEXT = 'div[class*="whitespace-pre-wrap"][dir], div[data-testid="tweetText"]';
+export const TEXT =
+  'div[class*="whitespace-pre-wrap"][dir]:not([class*="text-secondary"]), div[data-testid="tweetText"]';
 
 /** Author display name (2026-12: `div[class*="font-semibold"][dir="auto"]`; legacy: `span` inside `User-Name`). */
 export const NAME = 'div[class*="font-semibold"][dir="auto"], div[data-testid="User-Name"] span';
