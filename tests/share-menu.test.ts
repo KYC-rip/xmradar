@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findTweet, hoverTint, shareButtonOf, shareMenu } from '../src/entrypoints/content/x-share';
 import { ownStatusId } from '../src/extractors/x';
-import { shareMenuOn } from '../src/settings';
+import { scrollToCopiedPostOn, shareMenuOn } from '../src/settings';
 import { checkShareMenuSender, shareMenuRateLimit, withoutTab } from '../src/sender';
 import { makeDoc } from './helpers';
 
@@ -339,6 +339,9 @@ describe('share-menu background checks', () => {
     expect(shareMenuOn({ relays: [], blossomServer: '', appendSourceLink: false, debug: false })).toBe(true);
     expect(shareMenuOn(null)).toBe(true);
     expect(shareMenuOn({ shareMenuX: false })).toBe(false);
+    expect(scrollToCopiedPostOn({ relays: [], blossomServer: '', appendSourceLink: false, debug: false })).toBe(true);
+    expect(scrollToCopiedPostOn(null)).toBe(true);
+    expect(scrollToCopiedPostOn({ scrollToCopiedPost: false })).toBe(false);
   });
 });
 

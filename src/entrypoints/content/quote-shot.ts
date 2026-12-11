@@ -54,12 +54,14 @@ export type QuoteShot = { image: ExtractedImage; size: number } | { error: strin
  * before the composer appears; the quote's time and X's labels, and XMRadar's overlays, are hidden only
  * for the capture and always put back.
  */
-export async function takeQuoteShot(article: Element, sessionId: string): Promise<QuoteShot> {
+export async function takeQuoteShot(article: Element, sessionId: string, opts?: { restoreScroll?: boolean }): Promise<QuoteShot> {
   const box = quoteBox(article);
   if (!box) return null;
   // a pinch zoom makes the page's measurements differ from the captured pixels
   if ((visualViewport?.scale ?? 1) !== 1) return { error: 'the page is zoomed in' };
+  let savedScroll: { x: number; y: number } | null = null;
   if (!inView(box.getBoundingClientRect())) {
+    if (opts?.restoreScroll) savedScroll = { x: scrollX, y: scrollY };
     box.scrollIntoView({ block: 'center' });
     await frame();
     await frame();
@@ -75,6 +77,7 @@ export async function takeQuoteShot(article: Element, sessionId: string): Promis
     restored = true;
     restoreBox();
     restoreOverlays();
+    if (savedScroll) scrollTo(savedScroll.x, savedScroll.y);
     document.removeEventListener('visibilitychange', onVisibility);
     removeEventListener('pagehide', restore);
   };

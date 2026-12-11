@@ -15,7 +15,7 @@ import { sendToBackground, type OpenComposerMsg, type RelayResult } from '../../
 import { articleTemplate, articleTooLarge, blossomAuthTemplate, buildNote, checkSigned, encodeAuthHeader, wordCount, type PostImage } from '../../nostr/event';
 import { retryable, settled } from '../../nostr/retry';
 import { relayNotice } from '../../nostr/relay-health';
-import { cleanXLinksOn, hashtagLineOn, settingsItem } from '../../settings';
+import { cleanXLinksOn, hashtagLineOn, scrollToCopiedPostOn, settingsItem } from '../../settings';
 import { hashtagsOf } from '../../nostr/tags';
 import { tagRow } from './tag-row';
 import { h, trapFocus } from './dom';
@@ -77,12 +77,18 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
   let post = thread?.post ?? single;
   // the opened tweet's quoted post as a picture, taken before anything of the composer shows (PLAN-QUOTESHOT)
   const quoted = !fallback && !msg.selection?.trim() && !msg.srcUrl && !single.article && xExtractor.matches(document) ? tweetFor(target, document) : null;
+  const settings = await settingsItem.getValue();
+  let scrollToCopied = scrollToCopiedPostOn(settings);
   // card links' t.co addresses made their destinations, asked while the quote is pictured
   const tco = !single.article && xExtractor.matches(document) ? expandCardLinks([single, ...(thread ? [thread.post] : [])], msg.sessionId) : null;
-  const shot = quoted ? await takeQuoteShot(quoted, msg.sessionId) : null;
+  const shot = quoted ? await takeQuoteShot(quoted, msg.sessionId, { restoreScroll: !scrollToCopied }) : null;
   await tco;
-  const settings = await settingsItem.getValue();
+  const unwatchScroll = settingsItem.watch((s) => (scrollToCopied = scrollToCopiedPostOn(s)));
   const previousFocus = document.activeElement as HTMLElement | null;
+  const restoreFocus = () => {
+    if (scrollToCopied) previousFocus?.focus?.();
+    else previousFocus?.focus?.({ preventScroll: true });
+  };
   let closed = false;
   // published with nothing left to retry, shown as a pill: it goes by itself (the user's request)
   let autoClose: ReturnType<typeof autoCloser> | undefined;
@@ -289,7 +295,7 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         container.append(pill.el);
         armAutoClose();
         dock.relayout();
-        previousFocus?.focus?.();
+        restoreFocus();
       };
       const expand = () => {
         if (expanded() || hidden) return;
@@ -636,14 +642,16 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
       closed = true;
       for (const img of pasted.keys()) URL.revokeObjectURL(img.url);
       pasted.clear();
+      unwatchScroll();
       void sendToBackground({ type: 'close-session', sessionId: msg.sessionId }).catch(() => {});
       // a composer replacing this one takes the focus after this
-      previousFocus?.focus?.();
+      restoreFocus();
     },
   });
   try {
     ui.mount();
   } catch (e) {
+    unwatchScroll();
     ui.remove();
     throw e;
   }

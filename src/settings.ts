@@ -47,6 +47,8 @@ export interface Settings {
   cleanXLinks?: boolean;
   /** "Mark posts on X that you copied to Nostr" (PLAN-SYNCEDMARK); read with `syncedMarkOn`, on unless switched off */
   syncedMark?: boolean;
+  /** "Scroll to the post just copied to Nostr on timeline"; read with `scrollToCopiedPostOn`, on unless switched off */
+  scrollToCopiedPost?: boolean;
   /** Tags every copy starts with (PLAN-TAGS) */
   defaultTags?: string[];
   /** "Also add tags as #hashtags at the end of the note"; read with `hashtagLineOn`, on unless switched off */
@@ -63,6 +65,7 @@ export const shareMenuOn = (s: Partial<Settings> | null | undefined) => s?.share
 export const receiptsOn = (s: Partial<Settings> | null | undefined) => s?.receiptsCheck !== false;
 export const cleanXLinksOn = (s: Partial<Settings> | null | undefined) => s?.cleanXLinks !== false;
 export const syncedMarkOn = (s: Partial<Settings> | null | undefined) => s?.syncedMark !== false;
+export const scrollToCopiedPostOn = (s: Partial<Settings> | null | undefined) => s?.scrollToCopiedPost !== false;
 export const hashtagLineOn = (s: Partial<Settings> | null | undefined) => s?.hashtagLine !== false;
 export const useNip65On = (s: Partial<Settings> | null | undefined) => s?.useNip65 !== false;
 export const siwmHelperOn = (s: Partial<Settings> | null | undefined) => s?.siwmHelper !== false;
