@@ -66,4 +66,18 @@ describe('a tweet with a link card', () => {
     expect(tweet('Mine', `<div role="link">${CARD('https://t.co/quoted12')}</div>`).text).toBe('Mine');
     expect(tweet('Mine', CARD('https://evil.example/x')).text).toBe('Mine');
   });
+  it('2026-12 card links (no card.wrapper testid): extracts t.co card links, skips inline text links and quoted cards', () => {
+    document.body.innerHTML = `<div role="article" data-href="/XBToshi/status/2131231264938377488"><article role="none">
+      <div class="whitespace-pre-wrap" dir="auto">Check <a href="https://t.co/inline123" target="_blank">example.com/in</a> out</div>
+      <div>
+        <a href="https://t.co/xlbJI8Lxib" rel="noopener noreferrer" target="_blank">GitHub - Zagitta/gpu-unlock</a>
+        <a href="https://t.co/xlbJI8Lxib" rel="noopener noreferrer" target="_blank">From github.com</a>
+      </div>
+      <div data-slot="embedded-tweet-frame" role="link" data-href="/other/status/1">
+        <article><a href="https://t.co/quotedCard1" rel="noopener noreferrer" target="_blank">Quoted card</a></article>
+      </div>
+    </article></div>`;
+    const extracted = xExtractor.extract(document.querySelector('article')!, document)!;
+    expect(extracted.text).toBe('Check https://example.com/in out\n\nhttps://t.co/xlbJI8Lxib');
+  });
 });

@@ -97,7 +97,7 @@ export const PROFILE_URL = '[data-testid="UserUrl"]';
 export const AVATAR_CONTAINER = '[data-testid^="UserAvatar-Container-"]';
 export const TWEET_USER_AVATAR = '[data-testid="Tweet-User-Avatar"]';
 export const PLACEMENT_TRACKING = '[data-testid="placementTracking"]';
-export const CARD_LINK = '[data-testid="card.wrapper"] a[href]';
+export const CARD_LINK = '[data-testid="card.wrapper"] a[href], a[href^="https://t.co/"][target="_blank"]';
 export const ARTICLE_LINK = 'a[href*="/article/"]';
 export const ARTICLE_BODY = '.x-article-body';
 export const ARTICLE_RICH_TEXT = '[data-testid="longformRichTextComponent"]';

@@ -155,7 +155,7 @@ export const xExtractor: Extractor = {
     // a link X draws as a card is left out of the text: its t.co link goes after it, made its destination
     // when the composer opens (tco.ts). A quoted tweet's card is the quote's, not this tweet's.
     const cards = [...article.querySelectorAll(CARD_LINK)]
-      .filter((el) => isOwn(article, el))
+      .filter((el) => isOwn(article, el) && !el.closest(TEXT))
       .map((a) => a.getAttribute('href') ?? '')
       .filter((href, i, all) => /^https:\/\/t\.co\/[A-Za-z0-9]{4,16}$/.test(href) && all.indexOf(href) === i && !text.includes(href));
     const withCards = cards.length ? [text.trimEnd(), cards.join('\n')].filter(Boolean).join('\n\n') : text;
