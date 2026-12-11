@@ -57,8 +57,8 @@ export function directMp4(src: string | null): string | undefined {
  * poster as an `<img>`. A video without an mp4 on the page is looked up later by its media id.
  */
 export function tileMedia(tile: Element, status: string | null): ExtractedImage | null {
-  const video = tile.querySelector('video');
-  const img = tile.querySelector('img');
+  const video = tile.localName === 'video' ? tile : tile.querySelector('video');
+  const img = tile.localName === 'img' ? tile : tile.querySelector('img');
   if (!video) {
     const alt = img?.getAttribute('alt') ?? undefined;
     const url = fullSizeTwimg(img?.getAttribute('src') ?? '');

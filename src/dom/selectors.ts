@@ -43,8 +43,8 @@ export const USER_ROW = '[data-testid="User-Name"]';
 /** `@handle` span inside an author row or profile header. */
 export const HANDLE_SPAN = 'span[dir="ltr"]';
 
-/** Media tile (2026-12: `[data-engagement-action="media"]`; legacy: `div[data-testid="tweetPhoto"]`). */
-export const MEDIA = '[data-engagement-action="media"], div[data-testid="tweetPhoto"]';
+/** Media tile (2026-12 photos: `[data-engagement-action="media"]`, videos: `[data-press-control]:has(video)` / `video`; legacy: `div[data-testid="tweetPhoto"]`). */
+export const MEDIA = '[data-engagement-action="media"], div[data-testid="tweetPhoto"], [data-press-control]:has(video), video';
 
 /** Visible avatar element (2026-12: `.x-avatar`; legacy: `Tweet-User-Avatar`; fallback: `img[alt^="@"]`). */
 export const AVATAR = '.x-avatar, [data-testid="Tweet-User-Avatar"], img[alt^="@"]';
@@ -145,14 +145,13 @@ export function outerWrapper(article: Element): HTMLElement | null {
 
 /**
  * Whether `el` belongs to `article` itself rather than a quoted tweet nested inside it.
- * - Wrapped timeline tweet: `el`'s nearest quote/link wrapper is the tweet's own outer wrapper.
- * - Bare tweet (permalink focal tweet or legacy DOM): `el` is not inside any `QUOTE` container
- *   contained within `article`.
+ * Works regardless of whether X wraps the timeline `<article>` in `div[role="link"][data-href]`,
+ * `div[role="article"][data-href]`, or leaves it bare (permalink / legacy DOM): any `QUOTE`
+ * ancestor that sits INSIDE `article` belongs to a quoted tweet, whereas an outer wrapper is
+ * an ancestor OUTSIDE `article`.
  */
 export function isOwn(article: Element, el: Element): boolean {
-  const outer = outerWrapper(article);
   const q = el.closest(QUOTE);
-  if (outer) return q === outer;
   return !q || !article.contains(q);
 }
 

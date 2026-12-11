@@ -18,6 +18,7 @@ import { postAvatar, profileAvatar } from '../src/entrypoints/content/x-xo-ring'
 import { topRightRow } from '../src/entrypoints/content/x-synced';
 import { findProofTweet, handleFromNav } from '../src/entrypoints/content/x-setup-card';
 import { quoteAlt, quoteBox } from '../src/extractors/x-quote';
+import { xExtractor } from '../src/extractors/x';
 import { npubEncode } from 'nostr-tools/nip19';
 import { makeDoc } from './helpers';
 
@@ -177,6 +178,64 @@ describe('2026-12 live X DOM captures', () => {
     expect(textEl(focus)?.textContent).toBe('My focal comment');
     expect(tweetSlot(focus)).toMatchObject({ handle: 'alice', statusId: '111' });
     expect(quotedTweetSlots(focus).map((q) => q.handle)).toEqual(['bob']);
+
+    // 3. Timeline tweet wrapped in div[role="article"][data-href] (2026-12 mobile & updated timeline)
+    const roleArticleDoc = makeDoc(
+      'https://x.com/XBToshi',
+      `<main><div role="article" data-href="/XBToshi/status/888"><article id="ra" role="none">
+        <span><a href="/XBToshi"><div class="font-semibold" dir="auto">CyberSatoshi</div></a></span>
+        <a href="/XBToshi"><span dir="ltr">@XBToshi</span></a>
+        <div class="whitespace-pre-wrap" dir="auto">Own text</div>
+        <div data-slot="embedded-tweet-frame" role="link" data-href="/other/status/999">
+          <article id="ra-q">
+            <span><a href="/other"><div class="font-semibold" dir="auto">Other</div></a></span>
+            <a href="/other"><span dir="ltr">@other</span></a>
+            <div class="whitespace-pre-wrap" dir="auto">Quoted text</div>
+          </article>
+        </div>
+      </article></div></main>`,
+    );
+    const ra = roleArticleDoc.getElementById('ra')!;
+    expect(outerWrapper(ra)?.getAttribute('data-href')).toBe('/XBToshi/status/888');
+    expect(ownStatusIdOf(ra)).toBe('888');
+    expect(authorLink(ra)?.getAttribute('href')).toBe('/XBToshi');
+    expect(textEl(ra)?.textContent).toBe('Own text');
+    expect(tweetSlot(ra)).toMatchObject({ handle: 'XBToshi', statusId: '888' });
+    expect(quotedTweetSlots(ra).map((q) => q.handle)).toEqual(['other']);
+  });
+
+  it('extracts own post text and embedded 2026-12 video (excluding quoted video) for Copy to Nostr', () => {
+    const doc = makeDoc(
+      'https://x.com/XBToshi/status/2130707294531076159',
+      `<main><div role="article" data-href="/XBToshi/status/2130707294531076159"><article id="v" role="none">
+        <span><a href="/XBToshi"><div class="font-semibold" dir="auto">CyberSatoshi</div></a></span>
+        <a href="/XBToshi"><span dir="ltr">@XBToshi</span></a>
+        <div class="whitespace-pre-wrap" dir="auto">First unkernel, now iDroid.</div>
+        <div aria-label="Video" data-press-control="" role="group">
+          <div><video poster="https://pbs.twimg.com/amplify_video_thumb/2130707158883041280/img/2nxyptbib-6Ul9MK?format=jpg&name=medium" src="blob:https://x.com/own"></video></div>
+        </div>
+        <div data-slot="embedded-tweet-frame" role="link" data-href="/XBToshi/status/2126918345039487382">
+          <article>
+            <div class="whitespace-pre-wrap" dir="auto">Quoted post text</div>
+            <div aria-label="Video" data-press-control="" role="group">
+              <div><video poster="https://pbs.twimg.com/amplify_video_thumb/2126916535662923776/img/btV8MYoWvvkKF9-e?format=jpg&name=medium" src="blob:https://x.com/quoted"></video></div>
+            </div>
+          </article>
+        </div>
+      </article></div></main>`,
+    );
+    const extracted = xExtractor.extract(doc.getElementById('v')!, doc);
+    expect(extracted).not.toBeNull();
+    expect(extracted!.text).toBe('First unkernel, now iDroid.');
+    expect(extracted!.sourceUrl).toBe('https://x.com/XBToshi/status/2130707294531076159');
+    expect(extracted!.images).toEqual([
+      {
+        url: 'https://pbs.twimg.com/amplify_video_thumb/2130707158883041280/img/2nxyptbib-6Ul9MK?format=jpg&name=orig',
+        kind: 'video',
+        mediaId: '2130707158883041280',
+        statusId: '2130707294531076159',
+      },
+    ]);
   });
 
   it('action bar: locale-independent Xap/xo insertion keeps SVG icons and detects like/unlike state', () => {
