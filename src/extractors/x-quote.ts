@@ -147,6 +147,9 @@ export function hideForShot(box: HTMLElement): () => void {
       'time, button, [role="button"], [data-testid="tweet-text-show-more-link"]',
     ))
       if (ownIn(box, el)) hide(el);
+    // 2026-12 X: the quote timestamp sits in a middot-prefixed span wrapping a /status/ link (no <time> tag)
+    for (const el of box.querySelectorAll<HTMLElement>('span:has(> a[href*="/status/"])'))
+      if (ownIn(box, el) && !el.closest(TEXT)) hide(el);
     for (const node of textNodes(box)) {
       if (!node.data.trim() || allowed(box, node)) continue;
       const parent = node.parentElement;

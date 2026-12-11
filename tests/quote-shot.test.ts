@@ -229,11 +229,16 @@ describe('hideOverlays', () => {
     ring.setAttribute('data-xmradar-ring', 'quote:alice');
     const writePanel = document.createElement('div');
     writePanel.setAttribute('data-xmradar', 'write-panel');
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
     const other = document.createElement('div');
-    document.body.append(ui, site, tip, badge, card, ring, writePanel, other);
+    document.body.append(ui, site, tip, badge, card, ring, writePanel, menu, other);
 
     const undo = hideOverlays(document);
-    for (const el of [ui, site, tip, badge, card, ring, writePanel]) expect(el.style.getPropertyPriority('visibility')).toBe('important');
+    for (const el of [ui, site, tip, badge, card, ring, writePanel, menu]) {
+      expect(el.style.getPropertyPriority('visibility')).toBe('important');
+      expect(el.style.getPropertyValue('transition')).toBe('none');
+    }
     expect(ui.shadowRoot!.lastElementChild!.textContent).toBe(':host{visibility:hidden !important}');
     expect(other.getAttribute('style')).toBeNull();
 
@@ -241,7 +246,7 @@ describe('hideOverlays', () => {
     expect(ui.getAttribute('style')).toBeNull();
     expect(ui.shadowRoot!.querySelectorAll('style')).toHaveLength(1);
     expect(site.getAttribute('style')).toBe('top: 4px');
-    for (const el of [tip, badge, card, ring, writePanel]) expect(el.getAttribute('style')).toBeNull();
+    for (const el of [tip, badge, card, ring, writePanel, menu]) expect(el.getAttribute('style')).toBeNull();
     undo();
     expect(site.getAttribute('style')).toBe('top: 4px');
   });

@@ -3,8 +3,8 @@ import type { ExtractedImage } from '../../extractors/types';
 import { hideForShot, quoteAlt, quoteBox } from '../../extractors/x-quote';
 import { sendToBackground } from '../../messaging';
 
-/** XMRadar's own overlays, hidden while the tab is captured so none ends up in the picture */
-const OVERLAYS = 'xmradar-ui, xmradar-tip, xmradar-site, xmradar-receipt, xmradar-synced, xmradar-badge, xmradar-setup-card, [data-xmradar-ring], [data-xmradar="write-panel"]';
+/** XMRadar's own overlays plus open/closing X menus, hidden while the tab is captured so none ends up in the picture */
+const OVERLAYS = 'xmradar-ui, xmradar-tip, xmradar-site, xmradar-receipt, xmradar-synced, xmradar-badge, xmradar-setup-card, [data-xmradar-ring], [data-xmradar="write-panel"], [role="menu"]';
 const ANSWER_MS = 3000;
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -30,6 +30,7 @@ export function hideOverlays(doc: Document): () => void {
     for (const el of doc.querySelectorAll<HTMLElement>(OVERLAYS)) {
       const before = el.getAttribute('style');
       undo.push(() => (before === null ? el.removeAttribute('style') : el.setAttribute('style', before)));
+      el.style.setProperty('transition', 'none', 'important');
       el.style.setProperty('visibility', 'hidden', 'important');
       if (el.shadowRoot) {
         const rule = doc.createElement('style');
@@ -87,6 +88,8 @@ export async function takeQuoteShot(article: Element, sessionId: string, opts?: 
     // inside the try, so a failure while hiding still puts back what was hidden
     restoreOverlays = hideOverlays(document);
     restoreBox = hideForShot(box);
+    // Two rAFs guarantee the compositor has painted the hidden state before captureVisibleTab grabs pixels
+    await frame();
     await frame();
     const r = box.getBoundingClientRect();
     const answer = sendToBackground({
