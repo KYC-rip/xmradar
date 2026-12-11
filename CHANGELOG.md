@@ -3,6 +3,10 @@
 What changed in each XMRadar release. Downloads, checksums and build provenance are on the
 [releases page](https://github.com/KYC-rip/xmradar/releases).
 
+## 0.6.23
+
+- **Automated-account post extraction on 2026-12 X.** Excluded secondary metadata sub-labels (`text-secondary`, such as `Automated by @handle`) from the `TEXT` selector so copying posts from automated X accounts extracts the real post body instead of the label.
+
 ## 0.6.22
 
 - **2026-12 X (`x-web`) compatibility across Chrome, Firefox, and Android.** Rebuilt XMRadar's DOM selectors and observers in dual-mode so badges, H1 profile headers, virtualized timeline re-mounts, Xap/xo action buttons, Base UI share-menu **Copy to Nostr** portals, embedded videos, `t.co` link preview cards, semantic X Articles (`.x-article-body`), and the composer writing-help button all work reliably on X's redesigned markup while keeping legacy X compatibility.

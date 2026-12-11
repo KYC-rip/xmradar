@@ -1,0 +1,1 @@
+- Fixed post extraction for automated X accounts on the 2026-12 X DOM so Copy to Nostr skips the "Automated by @handle" sub-label and captures the actual post body.
