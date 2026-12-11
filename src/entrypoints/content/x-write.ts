@@ -458,7 +458,11 @@ export function startWriting(ctx: { onInvalidated(cb: () => void): void }, deps:
     if (toolbar.querySelector(`.${WRITE_BUTTON}`)) return;
     const editors = editorsFor(toolbar);
     if (!editors.length) return;
-    const list = toolbar.querySelector('[role="tablist"]') ?? toolbar.querySelector('nav')?.firstElementChild ?? null;
+    const isTruncatedList = toolbar.hasAttribute('data-truncated-list');
+    const list =
+      toolbar.querySelector('[role="tablist"]') ??
+      toolbar.querySelector('nav')?.firstElementChild ??
+      (isTruncatedList ? toolbar : null);
     const item = el('div', { role: 'presentation', class: WRITE_BUTTON, style: 'display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;min-width:36px;height:36px' });
     const btn = el('button', {
       type: 'button',
@@ -502,7 +506,10 @@ export function startWriting(ctx: { onInvalidated(cb: () => void): void }, deps:
       showPanel(btn, t, { ask: deps.ask, cancel: deps.cancel ?? (() => {}), source });
     });
     item.append(btn);
-    const emoji = list && [...list.children].find((c) => c.querySelector('[aria-label="Add emoji"], [aria-haspopup="menu"]'));
+    const emoji =
+      list &&
+      ([...list.children].find((c) => c.querySelector('[aria-label="Add emoji"], svg[data-icon="icon-emoji-smile"]')) ??
+        (!isTruncatedList ? [...list.children].find((c) => c.querySelector('[aria-haspopup="menu"]')) : undefined));
     if (emoji) emoji.after(item);
     else if (list) list.append(item);
     else toolbar.prepend(item);

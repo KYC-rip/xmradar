@@ -281,4 +281,34 @@ describe('the button', () => {
     expect(btn.style.color).toBe('rgb(29, 155, 240)');
     document.body.style.backgroundColor = '';
   });
+  it('2026-12 composer: mounts pen after emoji in [data-truncated-list], finds textarea[aria-multiline], and hides Grok icon', async () => {
+    document.body.innerHTML = `<div role="dialog">
+      <div class="grid"><textarea aria-multiline="true" placeholder="What's happening?"></textarea></div>
+      <div class="footer">
+        <div data-truncated-list="_R_test_">
+          <div data-truncator="0"><button aria-haspopup="menu" aria-label="More"><svg></svg></button></div>
+          <div data-truncated-item="0"><button aria-label="Add media"><svg data-icon="icon-photo"></svg></button></div>
+          <div data-truncated-item="1"><button aria-label="Generate image"><svg data-icon="icon-logo-grok"></svg></button></div>
+          <div data-truncated-item="2" id="emoji-item"><button aria-label="Add emoji"><svg data-icon="icon-emoji-smile"></svg></button></div>
+        </div>
+      </div>
+    </div>`;
+    const tb = document.querySelector('[data-truncated-list]')!;
+    const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-multiline="true"]')!;
+    expect(editorsFor(tb)).toEqual([ta]);
+    startWriting(ctx(), { ready: async () => ({ ready: true, source: 'local' }), ask: vi.fn(), watch: () => () => {} });
+    await vi.waitFor(() => expect(document.querySelectorAll(`.${WRITE_BUTTON}`)).toHaveLength(1));
+    // Inserted right after the emoji item (not after the hidden data-truncator "More" button)
+    const penWrap = document.querySelector(`.${WRITE_BUTTON}`)!;
+    expect(penWrap.previousElementSibling?.id).toBe('emoji-item');
+    // Captures & puts back text cleanly in the native textarea
+    ta.value = 'helo x';
+    const target = captureTarget([ta], ta)!;
+    expect(target.text).toBe('helo x');
+    expect(await putBack(target, 'Hello X')).toBe(true);
+    expect(ta.value).toBe('Hello X');
+    const grokStyle = document.getElementById(GROK_HIDE_STYLE_ID);
+    expect(grokStyle?.textContent).toContain('icon-logo-grok');
+    grokStyle?.remove();
+  });
 });

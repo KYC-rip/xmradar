@@ -106,10 +106,12 @@ export const ARTICLE_TITLE = '[data-testid="twitter-article-title"]';
 export const ARTICLE_COVER_IMG = '[data-engagement-action="media"] img, [data-testid="tweetPhoto"] img';
 export const SHEET_DIALOG = '#layers [data-testid="sheetDialog"], #layers [role="dialog"]';
 export const SHEET_MASK = '#layers [data-testid="mask"]';
-export const TOOLBAR = '[data-testid="toolBar"]';
+export const TOOLBAR =
+  '[data-testid="toolBar"], [data-truncated-list]:has(svg[data-icon="icon-photo"], svg[data-icon="icon-emoji-smile"])';
 export const EDITOR =
-  '[data-testid^="tweetTextarea_"][contenteditable="true"], [data-testid^="tweetTextarea_"] [contenteditable="true"], textarea[data-testid^="tweetTextarea_"]';
-export const GIF_BUTTON = 'button[data-testid="gifSearchButton"]:not([disabled]):not([aria-disabled="true"]) svg';
+  '[data-testid^="tweetTextarea_"][contenteditable="true"], [data-testid^="tweetTextarea_"] [contenteditable="true"], textarea[data-testid^="tweetTextarea_"], textarea[aria-multiline="true"]';
+export const GIF_BUTTON =
+  'button[data-testid="gifSearchButton"]:not([disabled]):not([aria-disabled="true"]) svg, button:not([disabled]):not([aria-disabled="true"]) svg[data-icon="icon-emoji-smile"], button:not([disabled]):not([aria-disabled="true"]) svg[data-icon="icon-gif"]';
 export const GROK_SELECTORS = [
   '[data-testid="toolBar"] [role="presentation"]:has([aria-label*="Grok" i], [data-testid*="grok" i], [href*="grok.com" i], [href*="/i/grok" i])',
   '[data-testid="toolBar"] button[aria-label*="Grok" i]',
@@ -117,6 +119,8 @@ export const GROK_SELECTORS = [
   '[data-testid="toolBar"] [data-testid*="grok" i]',
   '[data-testid="toolBar"] a[href*="grok.com" i]',
   '[data-testid="toolBar"] a[href*="/i/grok" i]',
+  '[data-truncated-list] [data-truncated-item]:has(svg[data-icon="icon-logo-grok"])',
+  '[data-truncated-list] button:has(svg[data-icon="icon-logo-grok"])',
 ];
 
 // ------------------------------------------------------------------ helpers over the anchors above
