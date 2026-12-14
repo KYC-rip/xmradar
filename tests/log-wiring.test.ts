@@ -357,7 +357,9 @@ describe('the build: openpgp.js in the background only', () => {
       // 260 KB since 0.6.14 (xo counts, the xo sound, letters behind download links); 280 KB at 0.6.16 for
       // writing help in X's composer (PLAN-XPROOFREAD, ~12 KB unminified); 295 KB at 0.6.18+ for notification/quote
       // badges, rAF observer coalescing, and mobile/a11y guards: a leak still fails it by far
-      expect(read('content-scripts/content.js').length).toBeLessThan(295_000);
+      // 296 KB at 0.6.24 for the @handle→npub mention map (goal #8297): mention resolution and the override
+      // editor run in the content script, ~2 KB minified; a 240 KB openpgp leak still fails it by ~200x
+      expect(read('content-scripts/content.js').length).toBeLessThan(296_000);
       // + the public suffix list (tldts, ~130 KB) and Unicode confusables (~30 KB) for lookalike warnings;
       // grown by features since (900 KB reached at 0.6.6; 950 KB at 0.6.13, PLAN-XOREACH's setup card and xos by handle)
       // 975 KB at 0.6.16: t.co card links and writing help's requests (PLAN-XPROOFREAD)

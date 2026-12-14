@@ -54,7 +54,8 @@ async function mapMentions(text: string): Promise<{ text: string; pubkeys: strin
       const entry = badge.entries.find((e) => e.source === 'xmrbio' && e.verified && e.pubkey) ?? badge.entries.find((e) => e.verified && e.pubkey);
       if (entry?.pubkey) dir.set(handle.toLowerCase(), npubEncode(entry.pubkey));
     }
-    directory = (h) => dir.get(h.toLowerCase());
+    // applyMentionMap looks up lowercased handles only, so no toLowerCase here
+    directory = (h) => dir.get(h);
   } catch {
     // xmr.bio's directory unavailable: custom overrides only, never block the publish
   }
