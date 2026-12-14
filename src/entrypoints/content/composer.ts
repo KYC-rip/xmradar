@@ -15,8 +15,9 @@ import { sendToBackground, type OpenComposerMsg, type RelayResult } from '../../
 import { articleTemplate, articleTooLarge, blossomAuthTemplate, buildNote, checkSigned, encodeAuthHeader, wordCount, type PostImage } from '../../nostr/event';
 import { retryable, settled } from '../../nostr/retry';
 import { relayNotice } from '../../nostr/relay-health';
-import { cleanXLinksOn, hashtagLineOn, scrollToCopiedPostOn, settingsItem } from '../../settings';
+import { cleanXLinksOn, hashtagLineOn, mentionMapItem, scrollToCopiedPostOn, settingsItem } from '../../settings';
 import { hashtagsOf } from '../../nostr/tags';
+import { applyMentionMap, mentionedHandles, mentionPubkeys, normalizeMentionMap } from '../../identity/mention-map';
 import { tagRow } from './tag-row';
 import { h, trapFocus } from './dom';
 import { autoCloser, composerDock, createPill, pillView, type ComposerInstance, type PillState } from './publish-pill';
@@ -29,6 +30,37 @@ const dock = composerDock();
 const AUTO_CLOSE_MS = 10_000;
 
 const short = (npub: string) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
+
+/**
+ * @handle mentions of accounts with a Nostr key become `nostr:npub1…` (goal #8297), so the synced
+ * kind-1/kind-30023 event carries nostr mentions and `p` tags. The user's custom override map wins;
+ * then xmr.bio's signed directory (via the background's cached badge lookup). A handle neither knows
+ * keeps its `@xxx`, and a directory that can't be reached never breaks the publish.
+ */
+async function mapMentions(text: string): Promise<{ text: string; pubkeys: string[] }> {
+  const handles = mentionedHandles(text);
+  if (!handles.length) return { text, pubkeys: [] };
+  const overrides = normalizeMentionMap(await mentionMapItem.getValue().catch(() => ({})));
+  let directory: ((handle: string) => string | undefined) | undefined;
+  try {
+    // the background's badge cache answers fast; a slow lookup degrades to overrides only, never blocks the publish
+    const { badges } = await Promise.race([
+      sendToBackground({ type: 'resolve-handles', handles }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('handle lookup timed out')), 8_000)),
+    ]);
+    const dir = new Map<string, string>();
+    for (const [handle, badge] of badges) {
+      // the xmr.bio directory entry first: it is the signed, X-verified link; claims/relays as fallback
+      const entry = badge.entries.find((e) => e.source === 'xmrbio' && e.verified && e.pubkey) ?? badge.entries.find((e) => e.verified && e.pubkey);
+      if (entry?.pubkey) dir.set(handle.toLowerCase(), npubEncode(entry.pubkey));
+    }
+    directory = (h) => dir.get(h.toLowerCase());
+  } catch {
+    // xmr.bio's directory unavailable: custom overrides only, never block the publish
+  }
+  const mapped = applyMentionMap(text, { overrides, directory });
+  return { text: mapped.text, pubkeys: mentionPubkeys(mapped.mentions) };
+}
 
 /** blob: URLs only exist in the page, so the background can't fetch them; hand it a data: URL instead. */
 async function backgroundFetchableUrl(url: string): Promise<string> {
@@ -575,27 +607,35 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
           const text = [cleanNow(textarea.value), ...new Set(videoLinks)].filter(Boolean).join('\n\n');
           let template: EventTemplate;
           if (art) {
+            // @mentions become nostr:npub1… in the title, summary and body before the event is built (goal #8297)
+            const mappedTitle = await mapMentions(cleanNow(titleInput.value));
+            const mappedSummary = await mapMentions(cleanNow(summaryInput.value));
+            const mappedBody = await mapMentions(text);
             template = articleTemplate({
               article: art,
               postImages: post.images,
               prepared,
-              title: cleanNow(titleInput.value),
-              summary: cleanNow(summaryInput.value),
-              markdown: text,
+              title: mappedTitle.text,
+              summary: mappedSummary.text,
+              markdown: mappedBody.text,
               sourceUrl: post.sourceUrl,
               appendSource: appendSource.checked,
               tags: tagsUi.tags(),
+              pubkeys: [...mappedBody.pubkeys, ...mappedTitle.pubkeys, ...mappedSummary.pubkeys],
             });
           } else {
             // a thread's markers become its images' final URLs, each under its tweet (PLAN-THREADS §4)
             const placed = post.inlineImages ? placeImages(text, post.images.map((i) => prepared.get(i)?.url ?? null)) : { text, placed: [] };
+            // mapped after the images are placed, so a thread's markers are matched on the untouched text
+            const mapped = await mapMentions(placed.text);
             template = buildNote({
-              text: placed.text,
+              text: mapped.text,
               inlined: placed.placed,
               images: [...prepared.values()],
               sourceUrl: post.sourceUrl,
               appendSource: appendSource.checked,
               tags: tagsUi.tags(),
+              pubkeys: mapped.pubkeys,
               hashtagLine: hashtagLineOn(await settingsItem.getValue()),
             });
           }

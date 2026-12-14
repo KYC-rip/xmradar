@@ -9,6 +9,7 @@ import { mountReceiptsPanel } from '../../ui/receipts-panel';
 import { setStatus } from '../../ui/dom';
 import { mountBlossomField, mountRelayEditor, mountRelaysInUse } from '../../ui/posting-fields';
 import { mountAiTagsPanel, mountTagsField } from '../../ui/ai-tags-panel';
+import { mountMentionMap } from '../../ui/mention-map-panel';
 import { mountSections } from '../../ui/sections';
 import { mountXmrToggles } from '../../ui/xmr-toggles';
 import { mountXapInbox } from '../../ui/xap-inbox-panel';
@@ -105,6 +106,7 @@ const relays = mountRelayEditor($('relay-editor'));
 mountRelaysInUse($('relay-editor'));
 void mountBlossomField($('blossom-field'));
 void mountTagsField(document);
+void mountMentionMap($('mention-map'));
 void mountAiTagsPanel(document);
 void mountUpdatePanel(document);
 

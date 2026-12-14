@@ -1,6 +1,7 @@
 import { verifyEvent, type Event, type EventTemplate } from 'nostr-tools/pure';
 import type { ExtractedArticle, ExtractedImage } from '../extractors/types';
 import { replaceImages } from '../extractors/html-to-markdown';
+import { pubkeyTags } from '../identity/mention-map';
 import { eventTags, missingHashtagLine } from './tags';
 
 export interface PostImage {
@@ -37,6 +38,8 @@ export function buildNote(opts: {
   hashtagLine?: boolean;
   /** image URLs the text already shows where they belong (a thread's, PLAN-THREADS §4): not appended again */
   inlined?: string[];
+  /** hex pubkeys of mentioned accounts mapped to npub (goal #8297): become `p` tags */
+  pubkeys?: string[];
   now?: number;
 }): EventTemplate {
   const seen = new Set<string>();
@@ -58,7 +61,7 @@ export function buildNote(opts: {
 
   const tags = images.map(imetaTag);
   if (source) tags.push(['r', source]);
-  tags.push(...tTags, ['client', 'XMRadar']);
+  tags.push(...pubkeyTags(opts.pubkeys ?? []), ...tTags, ['client', 'XMRadar']);
 
   return {
     kind: 1,
@@ -84,6 +87,8 @@ export function buildArticle(opts: {
   appendSource?: boolean;
   /** `t` tags only: an article's text is never changed for them */
   tags?: string[];
+  /** hex pubkeys of mentioned accounts mapped to npub (goal #8297): become `p` tags */
+  pubkeys?: string[];
   now?: number;
 }): EventTemplate {
   const source = normalizeUrl(opts.sourceUrl);
@@ -98,7 +103,7 @@ export function buildArticle(opts: {
   if (opts.summary.trim()) tags.push(['summary', opts.summary.trim()]);
   if (opts.cover) tags.push(['image', opts.cover.url]);
   tags.push(['published_at', String(Math.floor(opts.publishedAt / 1000))], ['r', source], ['alt', `Long-form article: ${opts.title.trim()}`]);
-  tags.push(...media.map(imetaTag), ...eventTags(opts.tags ?? []), ['client', 'XMRadar']);
+  tags.push(...media.map(imetaTag), ...pubkeyTags(opts.pubkeys ?? []), ...eventTags(opts.tags ?? []), ['client', 'XMRadar']);
   return { kind: KIND_ARTICLE, created_at: opts.now ?? Math.floor(Date.now() / 1000), content: parts.join('\n\n'), tags };
 }
 
@@ -117,6 +122,8 @@ export function articleTemplate(opts: {
   sourceUrl: string;
   appendSource?: boolean;
   tags?: string[];
+  /** hex pubkeys of mentioned accounts mapped to npub (goal #8297): become `p` tags */
+  pubkeys?: string[];
   now?: number;
 }): EventTemplate {
   const { article, postImages, prepared } = opts;
@@ -134,6 +141,7 @@ export function articleTemplate(opts: {
     publishedAt: article.publishedAt,
     appendSource: opts.appendSource,
     tags: opts.tags,
+    pubkeys: opts.pubkeys,
     now: opts.now,
   });
 }

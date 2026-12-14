@@ -74,6 +74,21 @@
           </div>
 
           <div class="field">
+            <h2>Mention mapping (@handle → npub)</h2>
+            <div id="mention-map" data-mention-map="root">
+              <label for="mention-map-input">Custom overrides (JSON), e.g. <code>{ "alice": "npub1…", "bob": "64-hex pubkey…" }</code></label>
+              <textarea id="mention-map-input" data-mention-map="input" rows="4" spellcheck="false" class="mono" aria-label="Custom @handle to npub overrides" aria-describedby="mention-map-error"></textarea>
+              <p class="hint">When you copy a post to Nostr, each <code>@handle</code> known here — or in xmr.bio's signed directory — becomes a <code>nostr:npub1…</code> mention with a <code>p</code> tag. Your overrides win over the directory; handles with no npub keep their <code>@xxx</code>.</p>
+              <div class="row">
+                <button id="mention-map-save" data-mention-map="save" type="button">Save</button>
+                <span id="mention-map-saved" data-mention-map="saved" class="saved"></span>
+                <span id="mention-map-count" data-mention-map="count" class="row-hint" role="status" aria-live="polite"></span>
+              </div>
+              <span id="mention-map-error" data-mention-map="error" class="error row-hint" role="alert"></span>
+            </div>
+          </div>
+
+          <div class="field">
             <h2>AI: tag suggestions and writing help</h2>
             <div id="ai-tags">
               <label><input id="ai-on" type="checkbox" /> Suggest tags with an AI model when you click “Suggest” in the composer</label>

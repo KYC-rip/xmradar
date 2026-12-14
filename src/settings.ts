@@ -235,6 +235,12 @@ export const signerModeItem = storage.defineItem<SignerMode>('local:signerMode',
 /** "Also list me on xmr.bio" (PLAN-XMRBIOLIST): on unless unticked, which stays for every later key and address */
 export const xmrbioListPrefItem = storage.defineItem<'on' | 'off'>('local:xmrbioListPref', { fallback: 'on' });
 export const xmrbioListItem = storage.defineItem<Record<string, { status: 'listed' | 'exists' | 'exists-unlisted' | 'failed'; at: number; error?: string }>>('local:xmrbioList', { fallback: {} });
+/**
+ * Custom @handle → npub overrides for X→Nostr mention replacement (goal #8297): a JSON map of
+ * handle → npub (or 64-hex pubkey), edited on the options page. Wins over xmr.bio's directory;
+ * handles it and the directory don't know keep their @xxx.
+ */
+export const mentionMapItem = storage.defineItem<Record<string, string>>('local:mentionMap', { fallback: {} });
 export const myHandleItem = storage.defineItem<{ handle: string; proven: boolean } | null>('local:myHandle', { fallback: null });
 /**
  * PLAN-XOREACH. Whether the Monero identity is complete (a valid address and a verified proof tweet) for a key,
