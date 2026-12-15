@@ -1,0 +1,2 @@
+- Fixed Xap, xo, count spans, and Share menu "Copy to Nostr" on 0-engagement posts after X removed Views and omitted role="group" from empty action bars.
+- Restored the writing-helper pen button in X's inline reply composer horizontal button strip and tightened top-right Nostr mark placement.

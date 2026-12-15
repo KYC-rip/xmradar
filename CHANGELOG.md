@@ -3,6 +3,11 @@
 What changed in each XMRadar release. Downloads, checksums and build provenance are on the
 [releases page](https://github.com/KYC-rip/xmradar/releases).
 
+## 0.6.25
+
+- **2026-12-15 X action-bar compatibility (Views removed).** When X omits `role="group"` on zero-engagement post action bars, XMRadar now still mounts **Xap** and **`xo`** buttons (with synthesized count spans on 0-reply posts), keeps **Copy to Nostr** working in the Share menu, and prevents Repost menu buttons from matching the top-right `Nostr ✓` row.
+- **Inline reply composer writing help.** Restored the writing-helper pen button in X's inline reply composer horizontal button strip (which no longer wraps items in `[data-truncated-list]`).
+
 ## 0.6.24
 
 - **@handle → npub mentions when copying X posts to Nostr.** A mentioned X account with a Nostr key in xmr.bio's signed directory (or your own override map) becomes a `nostr:npub1…` mention with a `p` tag; accounts without a key keep `@xxx`. Manage overrides in **Options → Mention mapping** with a row-based editor (add/paste rows, directory autocomplete), or add the current profile in one tap with **+ npub** on X profile pages. Works for notes, threads and X Articles.
