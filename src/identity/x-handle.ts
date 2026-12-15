@@ -34,7 +34,8 @@ const RESERVED = new Set([
   'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'communities', 'lists', 'bookmarks', 'hashtag',
 ]);
 
-const fromPath = (path: string | null | undefined): string | null => {
+/** The X handle of an x.com path (`/handle`, `/handle/photo`, …), null for app pages and non-handles. */
+export const fromPath = (path: string | null | undefined): string | null => {
   const seg = path?.split('/')[1];
   return seg && HANDLE_RE.test(seg) && !RESERVED.has(seg.toLowerCase()) ? seg : null;
 };

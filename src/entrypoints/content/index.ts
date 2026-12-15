@@ -11,6 +11,7 @@ import { startBadges } from './x-badges';
 import { startWriting } from './x-write';
 import { startCopyLinks } from './x-copy-links';
 import { startSyncedMarks } from './x-synced';
+import { startProfileMap } from './x-profile-map';
 import { startSetupCard } from './x-setup-card';
 import { shareMenu, type ShareMenu } from './x-share';
 import './style.css';
@@ -30,6 +31,8 @@ export default defineContentScript({
     if (onX) startWriting(ctx);
     // posts copied to Nostr get a small mark; switched live from the options page
     if (onX) startSyncedMarks(ctx);
+    // one-tap "+ npub" button on profile pages (intent #8341): opens the row editor pre-filled with the handle
+    if (onX) startProfileMap(ctx);
     // until the Monero identity is set up: a card that opens setup.html (PLAN-XOREACH)
     if (onX) startSetupCard(ctx);
     // swap receipts (NKIP-0001) on any other site's top frame

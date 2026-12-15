@@ -18,6 +18,7 @@ import { relayNotice } from '../../nostr/relay-health';
 import { cleanXLinksOn, hashtagLineOn, mentionMapItem, scrollToCopiedPostOn, settingsItem } from '../../settings';
 import { hashtagsOf } from '../../nostr/tags';
 import { applyMentionMap, mentionedHandles, mentionPubkeys, normalizeMentionMap } from '../../identity/mention-map';
+import { badgeNpubMap } from '../../identity/profile-shortcut';
 import { tagRow } from './tag-row';
 import { h, trapFocus } from './dom';
 import { autoCloser, composerDock, createPill, pillView, type ComposerInstance, type PillState } from './publish-pill';
@@ -48,12 +49,7 @@ async function mapMentions(text: string): Promise<{ text: string; pubkeys: strin
       sendToBackground({ type: 'resolve-handles', handles }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('handle lookup timed out')), 8_000)),
     ]);
-    const dir = new Map<string, string>();
-    for (const [handle, badge] of badges) {
-      // the xmr.bio directory entry first: it is the signed, X-verified link; claims/relays as fallback
-      const entry = badge.entries.find((e) => e.source === 'xmrbio' && e.verified && e.pubkey) ?? badge.entries.find((e) => e.verified && e.pubkey);
-      if (entry?.pubkey) dir.set(handle.toLowerCase(), npubEncode(entry.pubkey));
-    }
+    const dir = badgeNpubMap(badges);
     // applyMentionMap looks up lowercased handles only, so no toLowerCase here
     directory = (h) => dir.get(h);
   } catch {
