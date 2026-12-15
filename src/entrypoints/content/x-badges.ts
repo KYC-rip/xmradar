@@ -325,7 +325,8 @@ export function startBadges(ctx: ContentScriptContext) {
     if (!enabled) return;
     const articles = new Set<Element>();
     if (root instanceof Element) {
-      const outer = root.closest(TWEET);
+      let outer = root.closest(TWEET);
+      while (outer?.parentElement?.closest(TWEET)) outer = outer.parentElement.closest(TWEET);
       if (outer) articles.add(outer);
     }
     for (const a of root.querySelectorAll(TWEET)) articles.add(a);

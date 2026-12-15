@@ -384,4 +384,55 @@ describe('2026-12 live X DOM captures', () => {
     a.querySelector('.top-right-more')?.remove();
     expect(topRightRow(a)).toBeNull();
   });
+
+  it('2026-12-15 repost (outer <article role="none"> wrapping inner <article role="none">): mounts Xap, xo, and topRightRow while ignoring nested quote', () => {
+    const doc = makeDoc(
+      'https://x.com/mnr_network/reposts',
+      `<main><div role="article" data-href="/XBToshi/status/2130708648406249673">
+        <article id="repost-outer" role="none" class="flex flex-col gap-1">
+          <div><a href="/mnr_network">You reposted</a></div>
+          <article role="none" class="flex flex-col gap-1">
+            <div class="header flex items-start justify-between">
+              <div>
+                <a href="/XBToshi"><div class="x-avatar"><img alt="@XBToshi"></div></a>
+                <a href="/XBToshi"><div class="font-semibold" dir="auto">CyberSatoshi</div></a>
+                <a href="/XBToshi"><span dir="ltr">@XBToshi</span></a>
+              </div>
+              <div class="repost-more"><button aria-haspopup="menu" aria-label="More"><svg></svg></button></div>
+            </div>
+            <div class="whitespace-pre-wrap" dir="auto">Reposted text</div>
+            <div data-slot="embedded-tweet-frame" role="link" data-href="/Polymarket/status/2130692515544305808">
+              <article>
+                <div class="font-semibold" dir="auto">Polymarket</div>
+                <div class="whitespace-pre-wrap" dir="auto">Quoted body</div>
+                <div role="group">
+                  <div data-engagement-action="reply"><button aria-label="Reply"><svg></svg></button></div>
+                  <div><button data-engagement-action="share" aria-haspopup="menu"><svg></svg></button></div>
+                </div>
+              </article>
+            </div>
+            <div role="group" aria-label="5 reposts, 69 likes">
+              <div data-engagement-action="reply"><button aria-label="0 Replies. Reply"><span class="x-engagement-pill"><svg></svg></span></button></div>
+              <div data-engagement-action="retweet"><button aria-haspopup="menu" aria-label="5 reposts. Reposted"><span class="x-engagement-pill"><svg></svg></span></button></div>
+              <div data-engagement-action="like"><button aria-label="69 Likes. Liked" aria-pressed="true"><span class="x-engagement-pill"><svg></svg></span></button></div>
+              <div>
+                <button aria-label="Explain this post"><svg></svg></button>
+                <button data-engagement-action="bookmark" aria-label="Bookmark"><svg></svg></button>
+                <button data-engagement-action="share" aria-haspopup="menu" aria-label="Share"><svg></svg></button>
+              </div>
+            </div>
+          </article>
+        </article>
+      </div></main>`,
+    );
+    const outer = doc.getElementById('repost-outer')!;
+    // Finds only the reposted tweet's own action bar, never the quoted tweet's bar
+    expect(actionBars(outer)).toHaveLength(1);
+    const xap = insertXap(outer, { handle: 'XBToshi', key: '2130708648406249673:xbtoshi', post: '2130708648406249673', onClick: () => {} });
+    expect(xap).not.toBeNull();
+    expect(xap!.closest('[data-slot="embedded-tweet-frame"]')).toBeNull();
+    const xos = insertXo(outer, { post: '2130708648406249673', author: 'a'.repeat(64), handle: 'XBToshi', own: true, sent: false });
+    expect(xos).toHaveLength(1);
+    expect(topRightRow(outer)?.className).toBe('repost-more');
+  });
 });

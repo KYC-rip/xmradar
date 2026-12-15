@@ -1,7 +1,7 @@
 import { MONERO_OUTER, MONERO_PARTS, MONERO_VIEWBOX } from '../../identity/badge-look';
 import type { XapTotals } from '../../messaging';
 import { parseXmr, shortXmr } from '../../xap/amount';
-import { REPLY_ACTION, SHARE_BUTTON, TWEET_BODY } from '../../dom/selectors';
+import { REPLY_ACTION, SHARE_BUTTON, isOwn } from '../../dom/selectors';
 
 /**
  * The Xap button in a tweet's action bar (PLAN-XAP): a clone of X's reply button, so it gets X's
@@ -19,9 +19,14 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  * one; an X Article on its own page has two (under the title and at the end), and each gets a Xap button.
  */
 export function actionBars(article: Element): Element[] {
-  // on a tweet's page, X nests the article body (and its top bar) in an article of its own inside the
-  // tweet, so a bar belongs to its nearest tweet; on the article reading page there is no tweet around it
-  const owner = (g: Element) => g.closest(TWEET_BODY) ?? g.closest('article');
+  // On 2026-12 X reposts, X nests an inner <article role="none"> directly inside an outer <article role="none">
+  // (not inside a QUOTE frame), so isOwn(article, g) keeps repost action bars while excluding quoted tweets;
+  // on legacy DOM we also guard against nested article[data-testid="tweet"] containers.
+  const belongs = (g: Element) => {
+    if (!isOwn(article, g)) return false;
+    const legacyTweet = g.closest('article[data-testid="tweet"]');
+    return !legacyTweet || legacyTweet === article;
+  };
   // 2026-12-15 X removed Views from the action bar and omits role="group" when all counts are zero,
   // so include the parent container of [data-engagement-action="reply"] alongside [role="group"].
   const candidates = new Set<Element>(article.querySelectorAll('[role="group"]'));
@@ -31,7 +36,7 @@ export function actionBars(article: Element): Element[] {
   }
   return [...candidates].filter(
     (g) =>
-      owner(g) === article &&
+      belongs(g) &&
       !!g.querySelector(REPLY_ACTION) &&
       !!g.lastElementChild?.querySelector(SHARE_BUTTON),
   );

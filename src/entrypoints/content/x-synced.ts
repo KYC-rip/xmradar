@@ -2,7 +2,7 @@ import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { ownStatusId } from '../../extractors/x';
 import { syncedLink, type SyncedPosts } from '../../nostr/synced';
 import { settingsItem, syncedMarkOn, syncedPostsItem } from '../../settings';
-import { CARET, TWEET, isOwn } from '../../dom/selectors';
+import { CARET, TWEET, isNestedArticle, isOwn } from '../../dom/selectors';
 
 /**
  * A small "Nostr ✓" on posts copied to Nostr (PLAN-SYNCEDMARK), top right of the post, in front of
@@ -22,9 +22,15 @@ const STYLE =
  * When Grok isn't there the row holds only "More": stop at that row rather than climbing into the
  * header row (avatar/name), where prepending would put the mark at the top left.
  */
+function belongsTo(article: Element, el: Element): boolean {
+  if (!isOwn(article, el)) return false;
+  const legacyTweet = el.closest('article[data-testid="tweet"]');
+  return !legacyTweet || legacyTweet === article;
+}
+
 export function topRightRow(article: Element): Element | null {
   const caret = [...article.querySelectorAll(CARET)].find(
-    (c) => c.closest(TWEET) === article && isOwn(article, c) && !c.closest('[role="group"], [data-engagement-action]'),
+    (c) => belongsTo(article, c) && !c.closest('[role="group"], [data-engagement-action]'),
   );
   let box = caret?.parentElement ?? null;
   while (box && box !== article && box.childElementCount < 2) {
@@ -56,6 +62,7 @@ export function makeMark(doc: Document, id: string, href: string, at: number): H
 /** Puts marks on the copied posts in `doc` and takes them off the others. */
 export function markPosts(doc: Document, synced: SyncedPosts) {
   for (const article of doc.querySelectorAll(TWEET)) {
+    if (isNestedArticle(article)) continue;
     const id = ownStatusId(article);
     const entry = id ? synced[id] : undefined;
     const href = entry ? syncedLink(entry) : null;
@@ -64,7 +71,7 @@ export function markPosts(doc: Document, synced: SyncedPosts) {
     const current = (m: HTMLElement) => !!href && m.parentElement === row && m.dataset.status === id && m.dataset.href === href && m.dataset.at === String(entry!.at);
     let kept = false;
     for (const m of article.querySelectorAll<HTMLElement>(SYNCED_TAG)) {
-      if (m.closest(TWEET) !== article) continue;
+      if (!belongsTo(article, m)) continue;
       if (!kept && current(m)) kept = true;
       else m.remove();
     }
