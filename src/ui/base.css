@@ -142,3 +142,12 @@ label.setting:has(input.switch:disabled) { opacity: 0.65; cursor: default; }
 .results { margin: 0; padding-left: 18px; font-size: 12.5px; }
 details > summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 12.5px; }
 .state { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+
+/* mention-map editor rows (goal 8297): form rows, mobile-friendly */
+.mention-row { padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.mention-row .filled { flex-basis: 100%; }
+input.invalid { border-color: var(--danger); }
+@media (max-width: 480px) {
+  .mention-row { flex-direction: column; align-items: stretch; }
+  .mention-row input { min-width: 0; }
+}
