@@ -12,8 +12,9 @@ import {
   textEl,
 } from '../src/dom/selectors';
 import { profileClaimScope, quotedTweetSlots, tweetSlot } from '../src/identity/x-handle';
-import { insertXap } from '../src/entrypoints/content/x-xap';
+import { actionBars, insertXap, setXapCount } from '../src/entrypoints/content/x-xap';
 import { insertXo, likeButtonFor } from '../src/entrypoints/content/x-xo';
+import { shareButtonOf } from '../src/entrypoints/content/x-share';
 import { postAvatar, profileAvatar } from '../src/entrypoints/content/x-xo-ring';
 import { topRightRow } from '../src/entrypoints/content/x-synced';
 import { findProofTweet, handleFromNav } from '../src/entrypoints/content/x-setup-card';
@@ -334,5 +335,53 @@ describe('2026-12 live X DOM captures', () => {
     expect(extracted!.text).not.toContain('Automated by');
     expect(extracted!.sourceUrl).toBe('https://x.com/kyc_rip/status/2131181930054144430');
     expect(authorLink(art)?.getAttribute('href')).toBe('/kyc_rip');
+  });
+
+  it('2026-12-15 0-engagement post (Views removed, no role="group"): Xap, xo, counter spans, Share button, and topRightRow all work', () => {
+    const doc = makeDoc(
+      'https://x.com/XBToshi',
+      `<main><div role="article" data-href="/XBToshi/status/2132813753200914735"><article id="zero">
+        <div class="header flex items-start justify-between">
+          <div>
+            <a href="/XBToshi"><div class="x-avatar"><img alt="@XBToshi"></div></a>
+            <a href="/XBToshi"><div class="font-semibold" dir="auto">CyberSatoshi</div></a>
+            <a href="/XBToshi"><span dir="ltr">@XBToshi</span></a>
+          </div>
+          <div class="top-right-more"><button aria-haspopup="menu" aria-label="More"><svg></svg></button></div>
+        </div>
+        <div class="whitespace-pre-wrap" dir="auto">Fresh zero-engagement post</div>
+        <div class="action-bar flex items-center justify-between">
+          <div data-engagement-action="reply"><button aria-label="0 Replies. Reply"><span class="x-engagement-pill"><svg class="ic"><use href="#icon-reply"></use></svg></span></button></div>
+          <div data-engagement-action="retweet"><button aria-haspopup="menu" aria-label="0 reposts. Repost"><span class="x-engagement-pill"><svg></svg></span></button></div>
+          <div data-engagement-action="like"><button aria-label="0 Likes. Like" aria-pressed="false"><span class="x-engagement-pill"><svg></svg></span></button></div>
+          <div class="right-cluster">
+            <button aria-label="Explain this post"><svg data-icon="icon-logo-grok"></svg></button>
+            <button data-engagement-action="bookmark" aria-label="Bookmark"><svg></svg></button>
+            <button data-engagement-action="share" aria-haspopup="menu" aria-label="Share"><svg></svg></button>
+          </div>
+        </div>
+      </article></div></main>`,
+    );
+    const a = doc.getElementById('zero')!;
+    expect(actionBars(a)).toHaveLength(1);
+    const xap = insertXap(a, { handle: 'XBToshi', key: '2132813753200914735:xbtoshi', post: '2132813753200914735', onClick: () => {} });
+    expect(xap).not.toBeNull();
+    expect(xap!.querySelector('svg[data-xmradar="xap-icon"]')).not.toBeNull();
+    // Synthesized count span when 0-reply template had no count span
+    setXapCount(xap!, 'XBToshi', { verified: '0.005', verifying: '0', claimed: '0', verifiedTippers: 1, claimedTippers: 0, address: null, mine: [], at: 0 }, true);
+    expect(xap!.querySelector('[data-xmradar="xap-count"]')?.textContent).toBe('0.005');
+
+    const xos = insertXo(a, { post: '2132813753200914735', author: 'a'.repeat(64), handle: 'XBToshi', own: true, sent: true });
+    expect(xos).toHaveLength(1);
+    expect(xos[0]!.querySelector('[data-xmradar="xo-count"]')?.textContent).toBe('1');
+
+    // Share button matches even without role="group"
+    const shareBtn = a.querySelector('button[data-engagement-action="share"]')!;
+    expect(shareButtonOf(shareBtn)).toBe(shareBtn);
+
+    // Top-right row stays in the More wrapper and ignores Repost even without role="group"
+    expect(topRightRow(a)?.className).toBe('top-right-more');
+    a.querySelector('.top-right-more')?.remove();
+    expect(topRightRow(a)).toBeNull();
   });
 });

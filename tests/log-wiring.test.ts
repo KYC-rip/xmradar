@@ -361,7 +361,8 @@ describe('the build: openpgp.js in the background only', () => {
       // editor run in the content script, ~2 KB minified; a 240 KB openpgp leak still fails it by ~200x
       // 301 KB for the profile-page "+ npub" shortcut (intent #8341): the row-editor overlay and the
       // directory-lookup glue ship in the content script, ~4.5 KB minified; a 240 KB openpgp leak still fails it
-      expect(read('content-scripts/content.js').length).toBeLessThan(301_000);
+      // 302 KB for 2026-12-15 X role-less 0-engagement action bars, 0-reply count spans, and inline reply composer
+      expect(read('content-scripts/content.js').length).toBeLessThan(302_000);
       // + the public suffix list (tldts, ~130 KB) and Unicode confusables (~30 KB) for lookalike warnings;
       // grown by features since (900 KB reached at 0.6.6; 950 KB at 0.6.13, PLAN-XOREACH's setup card and xos by handle)
       // 975 KB at 0.6.16: t.co card links and writing help's requests (PLAN-XPROOFREAD)

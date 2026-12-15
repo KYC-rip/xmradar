@@ -22,7 +22,14 @@ export function actionBars(article: Element): Element[] {
   // on a tweet's page, X nests the article body (and its top bar) in an article of its own inside the
   // tweet, so a bar belongs to its nearest tweet; on the article reading page there is no tweet around it
   const owner = (g: Element) => g.closest(TWEET_BODY) ?? g.closest('article');
-  return [...article.querySelectorAll('[role="group"]')].filter(
+  // 2026-12-15 X removed Views from the action bar and omits role="group" when all counts are zero,
+  // so include the parent container of [data-engagement-action="reply"] alongside [role="group"].
+  const candidates = new Set<Element>(article.querySelectorAll('[role="group"]'));
+  for (const replyWrap of article.querySelectorAll('[data-engagement-action="reply"]')) {
+    const bar = replyWrap.parentElement;
+    if (bar && bar !== article && article.contains(bar)) candidates.add(bar);
+  }
+  return [...candidates].filter(
     (g) =>
       owner(g) === article &&
       !!g.querySelector(REPLY_ACTION) &&
@@ -159,12 +166,18 @@ function insertInBar(bar: Element, opts: XapOpts): HTMLElement | null {
   const icon = moneroIcon(svg);
   icon.setAttribute(XAP_ATTR, 'xap-icon');
   svg?.replaceWith(icon);
-  // X's counter span keeps its classes; its contents become ours (skip any outer pill span wrapping the icon)
+  // X's counter span keeps its classes; its contents become ours (skip any outer pill span wrapping the icon).
+  // When a post has 0 replies X renders only the icon pill span with no count span, so create one for Xap/xo totals.
   const spans = [...btn.querySelectorAll('span')].filter((s) => !s.contains(icon));
-  const counter = spans.find((s) => s.childElementCount === 0) ?? spans[0];
+  let counter = spans.find((s) => s.childElementCount === 0) ?? spans[0];
   if (counter) {
     counter.replaceChildren();
     counter.setAttribute(XAP_ATTR, 'xap-count');
+  } else if (icon.parentElement) {
+    counter = document.createElement('span');
+    counter.className = 'inline-flex tabular-nums text-subtext2 ps-1 empty:hidden';
+    counter.setAttribute(XAP_ATTR, 'xap-count');
+    icon.parentElement.append(counter);
   }
   // X sets the icon colour inline on the button's first div, and hovers by colouring it and the
   // round backdrop behind the icon; a clone gets none of X's hover handling, so do the same here

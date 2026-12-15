@@ -24,12 +24,12 @@ const STYLE =
  */
 export function topRightRow(article: Element): Element | null {
   const caret = [...article.querySelectorAll(CARET)].find(
-    (c) => c.closest(TWEET) === article && isOwn(article, c) && !c.closest('[role="group"]'),
+    (c) => c.closest(TWEET) === article && isOwn(article, c) && !c.closest('[role="group"], [data-engagement-action]'),
   );
   let box = caret?.parentElement ?? null;
   while (box && box !== article && box.childElementCount < 2) {
     const parent = box.parentElement;
-    if (!parent || parent === article || parent.querySelector('[data-testid="Tweet-User-Avatar"], a[href^="/"]')) break;
+    if (!parent || parent === article || parent.querySelector('[data-testid="Tweet-User-Avatar"], .x-avatar, a[href^="/"]')) break;
     box = parent;
   }
   return box && box !== article ? box : null;

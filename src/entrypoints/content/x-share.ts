@@ -30,9 +30,10 @@ function postIdOf(el: Element, doc: Document): string | null {
 export function shareButtonOf(target: EventTarget | null): HTMLButtonElement | null {
   const btn = target instanceof Element ? target.closest('button') : null;
   if (!btn?.matches(SHARE_BUTTON)) return null;
+  // 2026-12-15 X omits role="group" on 0-engagement action bars (Views removed), while keeping data-engagement-action="share".
+  if (btn.getAttribute('data-engagement-action') === 'share' && btn.closest(POST_CONTAINER)) return btn;
   const bar = btn.closest(`:is(${POST_CONTAINER}) [role="group"]`);
   if (!bar) return null;
-  if (btn.getAttribute('data-engagement-action') === 'share') return btn;
   const buttons = bar.querySelectorAll('button');
   return buttons[buttons.length - 1] === btn ? btn : null;
 }

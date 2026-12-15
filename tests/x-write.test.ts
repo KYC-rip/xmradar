@@ -311,4 +311,27 @@ describe('the button', () => {
     expect(grokStyle?.textContent).toContain('icon-logo-grok');
     grokStyle?.remove();
   });
+  it('2026-12-15 inline reply composer: mounts pen after emoji in direct-button scroll strip without [data-truncated-list]', async () => {
+    document.body.innerHTML = `<div class="reply-box">
+      <div class="grid"><textarea aria-multiline="true" placeholder="Post your reply"></textarea></div>
+      <div class="footer">
+        <div class="scrollbar-hide flex overflow-x-auto gap-1">
+          <button data-slot="xds-button" aria-label="Add media"><svg data-icon="icon-photo"></svg></button>
+          <button data-slot="xds-button" aria-label="Add a GIF"><svg data-icon="icon-gif"></svg></button>
+          <button data-slot="xds-button" id="reply-emoji" aria-label="Add emoji"><svg data-icon="icon-emoji-smile"></svg></button>
+          <button data-slot="xds-button" aria-label="Tag location"><svg data-icon="icon-location-pin"></svg></button>
+        </div>
+      </div>
+    </div>`;
+    const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-multiline="true"]')!;
+    startWriting(ctx(), { ready: async () => ({ ready: true, source: 'local' }), ask: vi.fn(), watch: () => () => {} });
+    await vi.waitFor(() => expect(document.querySelectorAll(`.${WRITE_BUTTON}`)).toHaveLength(1));
+    const penWrap = document.querySelector(`.${WRITE_BUTTON}`)!;
+    expect(penWrap.previousElementSibling?.id).toBe('reply-emoji');
+    ta.value = 'reply draft';
+    const target = captureTarget([ta], ta)!;
+    expect(target.text).toBe('reply draft');
+    expect(await putBack(target, 'Reply draft.')).toBe(true);
+    expect(ta.value).toBe('Reply draft.');
+  });
 });

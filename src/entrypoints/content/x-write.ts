@@ -458,11 +458,11 @@ export function startWriting(ctx: { onInvalidated(cb: () => void): void }, deps:
     if (toolbar.querySelector(`.${WRITE_BUTTON}`)) return;
     const editors = editorsFor(toolbar);
     if (!editors.length) return;
-    const isTruncatedList = toolbar.hasAttribute('data-truncated-list');
+    const isModernBar = !toolbar.matches('[data-testid="toolBar"]');
     const list =
       toolbar.querySelector('[role="tablist"]') ??
       toolbar.querySelector('nav')?.firstElementChild ??
-      (isTruncatedList ? toolbar : null);
+      (isModernBar ? toolbar : null);
     const item = el('div', { role: 'presentation', class: WRITE_BUTTON, style: 'display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;min-width:36px;height:36px' });
     const btn = el('button', {
       type: 'button',
@@ -508,17 +508,38 @@ export function startWriting(ctx: { onInvalidated(cb: () => void): void }, deps:
     item.append(btn);
     const emoji =
       list &&
-      ([...list.children].find((c) => c.querySelector('[aria-label="Add emoji"], svg[data-icon="icon-emoji-smile"]')) ??
-        (!isTruncatedList ? [...list.children].find((c) => c.querySelector('[aria-haspopup="menu"]')) : undefined));
+      ([...list.children].find(
+        (c) =>
+          c.matches('[aria-label="Add emoji"]') ||
+          c.querySelector('[aria-label="Add emoji"], svg[data-icon="icon-emoji-smile"]'),
+      ) ??
+        (!isModernBar ? [...list.children].find((c) => c.querySelector('[aria-haspopup="menu"]')) : undefined));
     if (emoji) emoji.after(item);
     else if (list) list.append(item);
     else toolbar.prepend(item);
   };
 
+  const toolbarsIn = (): Element[] => {
+    const found = new Set<Element>(doc.querySelectorAll(TOOLBAR));
+    // 2026-12-15 inline reply composer: direct-button horizontal strip without [data-truncated-list]
+    for (const svg of doc.querySelectorAll('svg[data-icon="icon-emoji-smile"]')) {
+      const bar = svg.closest('button')?.parentElement;
+      if (
+        bar &&
+        bar.tagName === 'DIV' &&
+        !bar.closest(TOOLBAR) &&
+        bar.querySelector(':scope > button svg[data-icon="icon-photo"]')
+      ) {
+        found.add(bar);
+      }
+    }
+    return [...found];
+  };
+
   const scan = () => {
     timer = undefined;
     if (!on) return;
-    for (const tb of doc.querySelectorAll(TOOLBAR)) addTo(tb);
+    for (const tb of toolbarsIn()) addTo(tb);
   };
   const schedule = () => {
     timer ??= setTimeout(scan, 250);
