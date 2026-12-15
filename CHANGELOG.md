@@ -3,6 +3,12 @@
 What changed in each XMRadar release. Downloads, checksums and build provenance are on the
 [releases page](https://github.com/KYC-rip/xmradar/releases).
 
+## 0.6.24
+
+- **@handle → npub mentions when copying X posts to Nostr.** A mentioned X account with a Nostr key in xmr.bio's signed directory (or your own override map) becomes a `nostr:npub1…` mention with a `p` tag; accounts without a key keep `@xxx`. Manage overrides in **Options → Mention mapping** with a row-based editor (add/paste rows, directory autocomplete), or add the current profile in one tap with **+ npub** on X profile pages. Works for notes, threads and X Articles.
+- **Nostr ✓ mark stays in the top-right row** even when Grok's button isn't shown (it no longer jumps to the top-left of the post).
+- **Setup page:** the three choice-card hints wrap inside their borders.
+
 ## 0.6.23
 
 - **Automated-account post extraction on 2026-12 X.** Excluded secondary metadata sub-labels (`text-secondary`, such as `Automated by @handle`) from the `TEXT` selector so copying posts from automated X accounts extracts the real post body instead of the label.

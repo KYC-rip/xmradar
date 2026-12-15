@@ -1,0 +1,2 @@
+- @handle → npub mentions when copying X posts to Nostr (xmr.bio directory + custom overrides, with a row editor and a + npub profile shortcut).
+- Nostr ✓ mark stays top-right when Grok is absent; setup choice-card hints wrap inside their borders.
