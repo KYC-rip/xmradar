@@ -19,13 +19,19 @@ const STYLE =
 /**
  * The row holding the post's own Grok and "More" buttons: the first box up from "More" that holds
  * something besides it (X wraps each button on its own). Null for a quoted post, or with no "More".
+ * When Grok isn't there the row holds only "More": stop at that row rather than climbing into the
+ * header row (avatar/name), where prepending would put the mark at the top left.
  */
 export function topRightRow(article: Element): Element | null {
   const caret = [...article.querySelectorAll(CARET)].find(
     (c) => c.closest(TWEET) === article && isOwn(article, c) && !c.closest('[role="group"]'),
   );
   let box = caret?.parentElement ?? null;
-  while (box && box !== article && box.childElementCount < 2) box = box.parentElement;
+  while (box && box !== article && box.childElementCount < 2) {
+    const parent = box.parentElement;
+    if (!parent || parent === article || parent.querySelector('[data-testid="Tweet-User-Avatar"], a[href^="/"]')) break;
+    box = parent;
+  }
   return box && box !== article ? box : null;
 }
 

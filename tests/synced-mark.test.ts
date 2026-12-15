@@ -61,6 +61,18 @@ describe('the mark on X', () => {
     expect(a.textContent).toBe('Nostr ✓');
   });
 
+  it('stays in the top-right row when Grok is absent (only More), not the header row', () => {
+    document.body.innerHTML = `<article data-testid="tweet" id="t1">
+      <a href="/XBToshi/status/1"><time>8h</time></a>
+      <div id="header"><a href="/XBToshi"><img data-testid="Tweet-User-Avatar"></a><div id="topright"><div><div><button data-testid="caret"></button></div></div></div></div>
+    </article>`;
+    const article = document.getElementById('t1')!;
+    expect(topRightRow(article)).toBe(document.getElementById('topright'));
+    markPosts(document, synced(['1']));
+    expect(document.getElementById('topright')!.firstElementChild!.localName).toBe(SYNCED_TAG);
+    expect(document.getElementById('header')!.firstElementChild!.localName).not.toBe(SYNCED_TAG);
+  });
+
   it('once per post across passes; a quoted post’s id doesn’t mark the post quoting it', () => {
     setup();
     markPosts(document, synced(['1', '999']));
