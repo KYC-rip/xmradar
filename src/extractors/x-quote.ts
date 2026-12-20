@@ -19,6 +19,27 @@ export function quoteBox(article: Element): HTMLElement | null {
   return null;
 }
 
+const QUOTED_STATUS_RE =
+  /^(?:https?:\/\/(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com)?\/[A-Za-z0-9_]{1,15}\/status\/(\d{1,20})(?:\/(?:history|(?:photo|video)\/\d+))?\/?(?:[?#]|$)/i;
+
+/**
+ * The quoted post's status id (goal #8819): from the embedded quote box's own status link — its
+ * `data-href` on the 2026-12 DOM, or its own `/<user>/status/<id>` permalink anchor (outside tweet
+ * text, preferring `<time>`) on the legacy DOM. Null when the tweet quotes nothing, so a plain
+ * tweet never resolves an id and can never self-quote its own synced nevent.
+ */
+export function quotedStatusId(article: Element): string | null {
+  const box = quoteBox(article);
+  if (!box) return null;
+  const direct = QUOTED_STATUS_RE.exec(box.getAttribute('data-href') ?? '');
+  if (direct) return direct[1]!;
+  const links = [...box.querySelectorAll('a[href*="/status/"]')].filter(
+    (a) => a.closest(QUOTE) === box && !a.closest(TEXT) && QUOTED_STATUS_RE.test(a.getAttribute('href') ?? ''),
+  );
+  const pick = links.find((a) => a.querySelector('time')) ?? links[0];
+  return pick ? QUOTED_STATUS_RE.exec(pick.getAttribute('href') ?? '')![1]! : null;
+}
+
 /** the box's own parts, not a quote nested inside it */
 const ownIn = (box: Element, el: Element) =>
   el.parentElement?.closest(QUOTE) === box || el.closest(QUOTE) === box;

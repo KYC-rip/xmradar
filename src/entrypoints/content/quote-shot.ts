@@ -54,6 +54,10 @@ export type QuoteShot = { image: ExtractedImage; size: number } | { error: strin
  * The opened tweet's quoted post as a picture (PLAN-QUOTESHOT), or null when it quotes nothing. Taken
  * before the composer appears; the quote's time and X's labels, and XMRadar's overlays, are hidden only
  * for the capture and always put back.
+ *
+ * When the quoted post is already synced to Nostr the composer quotes its nevent instead (goal #8819)
+ * and never calls this — the skip happens at the call site (composer's `quoted && !quoteNevent`), so
+ * nothing here needs to know about nevents.
  */
 export async function takeQuoteShot(article: Element, sessionId: string, opts?: { restoreScroll?: boolean }): Promise<QuoteShot> {
   const box = quoteBox(article);

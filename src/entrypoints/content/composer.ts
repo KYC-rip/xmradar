@@ -6,6 +6,7 @@ import { callBridge } from '../../bridge';
 import { extractPost, type ExtractedImage, type ExtractedPost } from '../../extractors';
 import { expandTco, tcoCodes } from '../../extractors/tco';
 import { expandTweet, xExtractor, tweetFor } from '../../extractors/x';
+import { quotedStatusId } from '../../extractors/x-quote';
 import { statusIdFromUrl } from '../../extractors/x-article';
 import type { VideoFound } from '../../nostr/x-video';
 import { takeQuoteShot } from './quote-shot';
@@ -15,7 +16,9 @@ import { sendToBackground, type OpenComposerMsg, type RelayResult } from '../../
 import { articleTemplate, articleTooLarge, blossomAuthTemplate, buildNote, checkSigned, encodeAuthHeader, wordCount, type PostImage } from '../../nostr/event';
 import { retryable, settled } from '../../nostr/retry';
 import { relayNotice } from '../../nostr/relay-health';
-import { cleanXLinksOn, hashtagLineOn, mentionMapItem, scrollToCopiedPostOn, settingsItem } from '../../settings';
+import { syncedNeventFor } from '../../nostr/quote-ref';
+import type { SyncedPosts } from '../../nostr/synced';
+import { cleanXLinksOn, hashtagLineOn, mentionMapItem, scrollToCopiedPostOn, settingsItem, syncedPostsItem } from '../../settings';
 import { hashtagsOf } from '../../nostr/tags';
 import { applyMentionMap, mentionedHandles, mentionPubkeys, normalizeMentionMap } from '../../identity/mention-map';
 import { badgeNpubMap } from '../../identity/profile-shortcut';
@@ -31,6 +34,16 @@ const dock = composerDock();
 const AUTO_CLOSE_MS = 10_000;
 
 const short = (npub: string) => `${npub.slice(0, 12)}…${npub.slice(-6)}`;
+
+/**
+ * The nevent of the post the opened tweet quotes, when that post is already synced to Nostr (goal #8819).
+ * The status id comes from the embedded quote box (x-quote `quotedStatusId`), never the outer tweet's own
+ * id, and the whole lookup is gated on that box existing: a plain (non-quoting) tweet — or one whose
+ * own id happens to be synced — can never self-quote its own nevent.
+ */
+export function quoteNeventFor(article: Element | null, synced: SyncedPosts | null | undefined): string | null {
+  return article ? syncedNeventFor(synced, quotedStatusId(article)) : null;
+}
 
 /**
  * @handle mentions of accounts with a Nostr key become `nostr:npub1…` (goal #8297), so the synced
@@ -106,11 +119,16 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
   let post = thread?.post ?? single;
   // the opened tweet's quoted post as a picture, taken before anything of the composer shows (PLAN-QUOTESHOT)
   const quoted = !fallback && !msg.selection?.trim() && !msg.srcUrl && !single.article && xExtractor.matches(document) ? tweetFor(target, document) : null;
+  // the quoted post's own nevent, when XMRadar already copied it to Nostr (goal #8819): the note quotes
+  // that nevent instead, and the screenshot capture+upload step is skipped entirely. Skip reading storage
+  // when there's no embedded quote box, so plain tweets pay zero overhead and never self-quote.
+  const quotedId = quoted ? quotedStatusId(quoted) : null;
+  const quoteNevent = quotedId ? syncedNeventFor(await syncedPostsItem.getValue().catch(() => null), quotedId) : null;
   const settings = await settingsItem.getValue();
   let scrollToCopied = scrollToCopiedPostOn(settings);
   // card links' t.co addresses made their destinations, asked while the quote is pictured
   const tco = !single.article && xExtractor.matches(document) ? expandCardLinks([single, ...(thread ? [thread.post] : [])], msg.sessionId) : null;
-  const shot = quoted ? await takeQuoteShot(quoted, msg.sessionId, { restoreScroll: !scrollToCopied }) : null;
+  const shot = quoted && !quoteNevent ? await takeQuoteShot(quoted, msg.sessionId, { restoreScroll: !scrollToCopied }) : null;
   await tco;
   const unwatchScroll = settingsItem.watch((s) => (scrollToCopied = scrollToCopiedPostOn(s)));
   const previousFocus = document.activeElement as HTMLElement | null;
@@ -271,6 +289,7 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
       const articleCardLine = h('div', { class: post.articleCard ? 'warn' : 'warn hidden' }, 'This post shares an X Article. To copy the whole article, open it and use Copy to Nostr there.');
       const reupload = h('input', { type: 'checkbox', checked: true });
       const appendSource = h('input', { type: 'checkbox', checked: settings.appendSourceLink });
+      const quoteByNevent = h('input', { type: 'checkbox', checked: true });
       const debugPre = h('pre', { class: settings.debug ? 'debug' : 'hidden' });
       const results = h('ul', { class: 'results' });
       const publishBtn = h('button', { class: 'primary', textContent: art ? 'Publish article' : 'Publish' });
@@ -299,6 +318,7 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
           single.images.length || thread?.post.images.length
             ? h('label', {}, reupload, [...single.images, ...(thread?.post.images ?? [])].some((i) => i.kind) ? ' Re-upload images and videos to Blossom' : ' Re-upload images to Blossom')
             : '',
+          quoteNevent ? h('label', {}, quoteByNevent, ` Quote synced post (${quoteNevent.slice(0, 14)}…)`) : '',
           h('label', {}, appendSource, ' Append link to original'),
         ),
         debugPre,
@@ -413,7 +433,10 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         status: setStatus,
       };
       // the quoted post's picture counts as an added one; it's the user's to untick
-      if (shot && 'image' in shot) {
+      if (quoteNevent) {
+        // the quoted post is already on Nostr: the note quotes its nevent, no screenshot is taken (goal #8819)
+        setStatus(`Quoted post synced to Nostr (${quoteNevent.slice(0, 14)}…): quoting it by nevent, no screenshot.`, 'info');
+      } else if (shot && 'image' in shot) {
         const room = pasteTarget.room();
         if (room.count > 0 && shot.size <= room.bytes) {
           images.push(shot.image);
@@ -578,7 +601,8 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         if (working()) return;
         if (done) return close();
         if (art && (!titleInput.value.trim() || !textarea.value.trim())) return setStatus('The article needs a title and text', 'error');
-        if (!textarea.value.trim() && !selected.size) return setStatus('Nothing to post', 'error');
+        const activeQuote = quoteNevent && quoteByNevent.checked ? quoteNevent : null;
+        if (!textarea.value.trim() && !selected.size && !activeQuote) return setStatus('Nothing to post', 'error');
         busy = true;
         minimise();
         textarea.readOnly = titleInput.readOnly = summaryInput.readOnly = true;
@@ -625,14 +649,17 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
             const placed = post.inlineImages ? placeImages(text, post.images.map((i) => prepared.get(i)?.url ?? null)) : { text, placed: [] };
             // mapped after the images are placed, so a thread's markers are matched on the untouched text
             const mapped = await mapMentions(placed.text);
+            // a synced quoted post: the note carries its nevent as a NIP-18 quote, no screenshot (goal #8819)
+            const quotedText = activeQuote ? `${mapped.text}\n\nnostr:${activeQuote}` : mapped.text;
             template = buildNote({
-              text: mapped.text,
+              text: quotedText,
               inlined: placed.placed,
               images: [...prepared.values()],
               sourceUrl: post.sourceUrl,
               appendSource: appendSource.checked,
               tags: tagsUi.tags(),
               pubkeys: mapped.pubkeys,
+              quoteRef: activeQuote ?? undefined,
               hashtagLine: hashtagLineOn(await settingsItem.getValue()),
             });
           }

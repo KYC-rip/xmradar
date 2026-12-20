@@ -3,6 +3,7 @@ import type { ExtractedArticle, ExtractedImage } from '../extractors/types';
 import { replaceImages } from '../extractors/html-to-markdown';
 import { pubkeyTags } from '../identity/mention-map';
 import { eventTags, missingHashtagLine } from './tags';
+import { quoteTag } from './quote-ref';
 
 export interface PostImage {
   url: string;
@@ -40,6 +41,8 @@ export function buildNote(opts: {
   inlined?: string[];
   /** hex pubkeys of mentioned accounts mapped to npub (goal #8297): become `p` tags */
   pubkeys?: string[];
+  /** nevent of a synced quoted post (NIP-18, goal #8819): a `q` tag references it, no screenshot needed */
+  quoteRef?: string;
   now?: number;
 }): EventTemplate {
   const seen = new Set<string>();
@@ -61,6 +64,9 @@ export function buildNote(opts: {
 
   const tags = images.map(imetaTag);
   if (source) tags.push(['r', source]);
+  // NIP-18 `q` tag for a synced quoted post (goal #8819): hex event id + optional relay hint & author pubkey
+  const q = quoteTag(opts.quoteRef);
+  if (q) tags.push(q);
   tags.push(...pubkeyTags(opts.pubkeys ?? []), ...tTags, ['client', 'XMRadar']);
 
   return {
