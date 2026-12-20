@@ -3,6 +3,10 @@
 What changed in each XMRadar release. Downloads, checksums and build provenance are on the
 [releases page](https://github.com/KYC-rip/xmradar/releases).
 
+## 0.6.26
+
+- **2026-12 X repost compatibility (nested `<article role="none">`).** When X wraps a reposted post in an inner `<article role="none">` inside an outer `<article role="none">`, XMRadar now mounts **Xap**, **`xo`**, and the top-right **`Nostr ✓`** mark on the reposted post while ignoring embedded quoted-tweet action bars, and climbs to the outermost article on mutation updates.
+
 ## 0.6.25
 
 - **2026-12-15 X action-bar compatibility (Views removed).** When X omits `role="group"` on zero-engagement post action bars, XMRadar now still mounts **Xap** and **`xo`** buttons (with synthesized count spans on 0-reply posts), keeps **Copy to Nostr** working in the Share menu, and prevents Repost menu buttons from matching the top-right `Nostr ✓` row.

@@ -1,0 +1,1 @@
+- Fixed Xap, xo, and top-right Nostr ✓ mark mounting on 2026-12 X reposts that wrap an inner <article role="none"> inside an outer <article role="none">, while still excluding embedded quoted-tweet action bars.
