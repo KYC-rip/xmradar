@@ -12,8 +12,9 @@ import type { VideoFound } from '../../nostr/x-video';
 import { takeQuoteShot } from './quote-shot';
 import { MAX_THREAD, loadThread, placeImages, withoutMarkers } from '../../extractors/x-thread';
 import { cleanXLinks } from '../../extractors/x-links';
-import { sendToBackground, type OpenComposerMsg, type RelayResult } from '../../messaging';
+import { sendToBackground, type ImageInfo, type OpenComposerMsg, type RelayResult } from '../../messaging';
 import { articleTemplate, articleTooLarge, blossomAuthTemplate, buildNote, checkSigned, encodeAuthHeader, wordCount, type PostImage } from '../../nostr/event';
+import { bytesToBase64, STAGE_CHUNK_BYTES } from '../../nostr/stage-media';
 import { retryable, settled } from '../../nostr/retry';
 import { relayNotice } from '../../nostr/relay-health';
 import { syncedNeventFor } from '../../nostr/quote-ref';
@@ -26,7 +27,7 @@ import { tagRow } from './tag-row';
 import { h, trapFocus } from './dom';
 import { autoCloser, composerDock, createPill, pillView, type ComposerInstance, type PillState } from './publish-pill';
 import { composerKey } from './composer-key';
-import { MAX_PASTED_IMAGES, MAX_PASTED_TOTAL, onPasteOrDrop } from './paste';
+import { ACCEPT_MEDIA, addMediaFiles, isVideoFile, MAX_PASTED_IMAGES, MAX_PASTED_TOTAL, mediaMime, onPasteOrDrop } from './paste';
 
 // several copies at once: one expanded, the rest as stacked pills (PLAN-PARALLEL)
 const dock = composerDock();
@@ -73,14 +74,15 @@ async function mapMentions(text: string): Promise<{ text: string; pubkeys: strin
 }
 
 /** blob: URLs only exist in the page, so the background can't fetch them; hand it a data: URL instead. */
-async function backgroundFetchableUrl(url: string): Promise<string> {
+async function backgroundFetchableUrl(url: string, kind?: 'video'): Promise<string> {
   if (!url.startsWith('blob:')) return url;
   let blob = await (await fetch(url)).blob();
-  if (!blob.type.startsWith('image/')) blob = new Blob([blob], { type: 'image/png' });
+  const okMime = kind === 'video' ? blob.type.startsWith('video/') : blob.type.startsWith('image/');
+  if (!okMime) blob = new Blob([blob], { type: kind === 'video' ? 'video/mp4' : 'image/png' });
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(new Error('Could not read image'));
+    reader.onerror = () => reject(new Error(kind === 'video' ? 'Could not read video' : 'Could not read image'));
     reader.readAsDataURL(blob);
   });
 }
@@ -139,8 +141,10 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
   let closed = false;
   // published with nothing left to retry, shown as a pill: it goes by itself (the user's request)
   let autoClose: ReturnType<typeof autoCloser> | undefined;
-  // pictures pasted or dropped in: page-local blob: URLs, released when the composer goes
+  // images and videos pasted, dropped, or picked from disk: page-local blob: URLs, released when the composer goes
   const pasted = new Map<ExtractedImage, number>();
+  const localFiles = new Map<ExtractedImage, File>();
+  const localMeta = new Map<ExtractedImage, { dim?: string; duration?: number }>();
   let instance!: ComposerInstance;
 
   const ui = await createShadowRootUi(ctx, {
@@ -215,17 +219,31 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
       const videoOf = (img: ExtractedImage): Promise<VideoFound> => {
         let p = videos.get(img);
         if (!p) {
-          p = img.mp4
-            ? Promise.resolve({ ok: true, url: img.mp4 } as VideoFound)
-            : img.mediaId && img.statusId
-              ? sendToBackground({ type: 'resolve-video', sessionId: msg.sessionId, statusId: img.statusId, mediaId: img.mediaId }).catch((e) => ({ ok: false, why: (e as Error).message }) as VideoFound)
-              : Promise.resolve({ ok: false, why: 'not found' } as VideoFound);
+          const local = localFiles.get(img);
+          p = local
+            ? Promise.resolve({ ok: true, url: img.mp4 ?? '', size: local.size, ...localMeta.get(img) } as VideoFound)
+            : img.mp4
+              ? Promise.resolve({ ok: true, url: img.mp4 } as VideoFound)
+              : img.statusId
+                ? sendToBackground({
+                    type: 'resolve-video',
+                    sessionId: msg.sessionId,
+                    statusId: img.statusId,
+                    ...(img.mediaId ? { mediaId: img.mediaId } : {}),
+                  }).catch((e) => ({ ok: false, why: (e as Error).message }) as VideoFound)
+                : Promise.resolve({ ok: false, why: 'not found' } as VideoFound);
           videos.set(img, p);
         }
         return p;
       };
+      const formatVideoLabel = (duration?: number, size?: number) => {
+        const len = duration ? ` · ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}` : '';
+        const mb = size ? ` · ${(size / (1024 * 1024)).toFixed(1)} MB` : '';
+        return `▶ Video${len}${mb}`;
+      };
       const thumb = (img: ExtractedImage) => {
         const video = !!img.kind;
+        const local = localFiles.get(img);
         const box = h('input', { type: 'checkbox', checked: true, attrs: { 'aria-label': video ? (img.kind === 'gif' ? 'Include GIF' : 'Include video') : 'Include image' } });
         box.addEventListener('change', () => {
           if (box.checked) selected.add(img);
@@ -235,10 +253,10 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         });
         // a thread's images carry the number of their [🖼 N] marker in the text
         const n = post.inlineImages ? post.images.indexOf(img) + 1 : 0;
-        const title = shot && 'image' in shot && img === shot.image ? 'Quoted post' : undefined;
-        // a video: its poster (or, for a GIF X shows none for, the muted mp4) with what it is under it
-        const label = video ? h('span', { class: 'media', textContent: img.kind === 'gif' ? 'GIF' : '▶ Video' }) : '';
-        if (video && label) {
+        const title = shot && 'image' in shot && img === shot.image ? 'Quoted post' : local?.name || undefined;
+        // a video: its poster (or, for a GIF or local video, the muted mp4) with what it is under it
+        const label = video ? h('span', { class: 'media', textContent: img.kind === 'gif' ? 'GIF' : local ? formatVideoLabel(undefined, local.size) : '▶ Video' }) : '';
+        if (video && label && !local) {
           void videoOf(img).then((f) => {
             if (img.kind === 'gif') return;
             if (!f.ok) {
@@ -246,14 +264,24 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
               label.title = `The video couldn't be copied (${f.why}); its poster goes out with a link to the post on X.`;
               return;
             }
-            const len = f.duration ? ` · ${Math.floor(f.duration / 60)}:${String(f.duration % 60).padStart(2, '0')}` : '';
-            const mb = f.size ? ` · ${(f.size / (1024 * 1024)).toFixed(1)} MB` : '';
-            label.textContent = `▶ Video${len}${mb}`;
+            label.textContent = formatVideoLabel(f.duration, f.size);
           });
         }
         const preview = img.url
           ? h('img', { src: img.url, alt: img.alt ?? (pasted.has(img) ? 'Pasted image' : video ? 'Video poster' : '') })
-          : h('video', { src: img.mp4 ?? '', muted: true, attrs: { 'aria-label': 'GIF', playsinline: '', preload: 'metadata' } });
+          : h('video', { src: img.mp4 ?? '', muted: true, attrs: { 'aria-label': img.kind === 'gif' ? 'GIF' : 'Video', playsinline: '', preload: 'metadata' } });
+        if (local && video && preview instanceof HTMLVideoElement) {
+          preview.addEventListener(
+            'loadedmetadata',
+            () => {
+              const dim = preview.videoWidth > 0 && preview.videoHeight > 0 ? `${preview.videoWidth}x${preview.videoHeight}` : undefined;
+              const duration = Number.isFinite(preview.duration) && preview.duration > 0 ? Math.round(preview.duration) : undefined;
+              localMeta.set(img, { ...(dim ? { dim } : {}), ...(duration ? { duration } : {}) });
+              if (label) label.textContent = formatVideoLabel(duration, local.size);
+            },
+            { once: true },
+          );
+        }
         return h(
           'label',
           { class: video ? 'thumb video' : 'thumb', ...(title ? { attrs: { title } } : {}) },
@@ -290,6 +318,15 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
       const reupload = h('input', { type: 'checkbox', checked: true });
       const appendSource = h('input', { type: 'checkbox', checked: settings.appendSourceLink });
       const quoteByNevent = h('input', { type: 'checkbox', checked: true });
+      const mediaInput = h('input', { type: 'file', class: 'hidden', attrs: { multiple: '', accept: ACCEPT_MEDIA, 'aria-label': 'Add image or video' } });
+      const addMediaBtn = h('button', { type: 'button', class: 'chip', textContent: '+ Add image / video' });
+      addMediaBtn.addEventListener('click', () => {
+        if (!art && !busy && !done) mediaInput.click();
+      });
+      mediaInput.addEventListener('change', () => {
+        if (mediaInput.files?.length) addMediaFiles(mediaInput.files, pasteTarget);
+        mediaInput.value = '';
+      });
       const debugPre = h('pre', { class: settings.debug ? 'debug' : 'hidden' });
       const results = h('ul', { class: 'results' });
       const publishBtn = h('button', { class: 'primary', textContent: art ? 'Publish article' : 'Publish' });
@@ -312,6 +349,7 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         art ? wordsLine : '',
         art ? sizeLine : '',
         imageGrid,
+        !art ? h('div', { class: 'row' }, addMediaBtn, mediaInput) : '',
         h(
           'div',
           { class: 'options' },
@@ -418,14 +456,16 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         wordsLine.textContent = `${wordCount(textarea.value).toLocaleString()} words`;
       };
       checkSize();
-      // a picture pasted or dropped into a note is added to its images and always uploaded to Blossom
+      // an image or video pasted, dropped, or picked into a note is always uploaded to Blossom
       const pasteTarget = {
         accepts: () => !art && !busy && !done,
         room: () => ({ count: MAX_PASTED_IMAGES - pasted.size, bytes: MAX_PASTED_TOTAL - [...pasted.values()].reduce((a, b) => a + b, 0) }),
         add: (file: File) => {
-          const img: ExtractedImage = { url: URL.createObjectURL(file) };
+          const blobUrl = URL.createObjectURL(file);
+          const img: ExtractedImage = isVideoFile(file) ? { url: '', kind: 'video', mp4: blobUrl } : { url: blobUrl };
           images.push(img);
           pasted.set(img, file.size);
+          localFiles.set(img, file);
           selected.add(img);
           imageGrid.append(thumb(img));
           imageGrid.classList.remove('hidden');
@@ -450,10 +490,10 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         }
       } else if (shot) setStatus(`Couldn't take a picture of the quoted post (${shot.error}).`, 'error');
       textarea.addEventListener('paste', (e) => onPasteOrDrop(e, e.clipboardData, 'paste', pasteTarget));
-      textarea.addEventListener('dragover', (e) => {
+      dialog.addEventListener('dragover', (e) => {
         if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
       });
-      textarea.addEventListener('drop', (e) => onPasteOrDrop(e, e.dataTransfer, 'drop', pasteTarget));
+      dialog.addEventListener('drop', (e) => onPasteOrDrop(e, e.dataTransfer, 'drop', pasteTarget));
       threadBox.addEventListener('change', () => {
         if (!thread) return;
         post = threadBox.checked ? thread.post : single;
@@ -489,9 +529,44 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         return signed;
       };
 
+      /** Stage a locally pasted/picked file to the background in 3 MB chunks (avoids Chrome's 64 MiB IPC limit). */
+      const stageLocalFile = async (file: File, kind?: 'video'): Promise<ImageInfo> => {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const mime = mediaMime(file) ?? (kind === 'video' ? 'video/mp4' : 'image/png');
+        const uploadId = crypto.randomUUID();
+        const totalChunks = Math.max(1, Math.ceil(buf.length / STAGE_CHUNK_BYTES));
+        for (let i = 0; i < totalChunks; i++) {
+          const slice = buf.subarray(i * STAGE_CHUNK_BYTES, Math.min((i + 1) * STAGE_CHUNK_BYTES, buf.length));
+          const res = await sendToBackground({
+            type: 'stage-media',
+            sessionId: msg.sessionId,
+            uploadId,
+            chunkIndex: i,
+            totalChunks,
+            data: bytesToBase64(slice),
+            mime,
+            ...(kind ? { kind } : {}),
+          });
+          if (res.done) return res;
+        }
+        throw new Error('Could not stage media for upload');
+      };
+
       /** a video's poster + link lines, when its mp4 couldn't be had (PLAN-XVIDEO) */
       let videoLinks: string[] = [];
       const prepareVideo = async (img: ExtractedImage): Promise<PostImage> => {
+        const local = localFiles.get(img);
+        if (local) {
+          try {
+            const info = await stageLocalFile(local, 'video');
+            const auth = await sign(blossomAuthTemplate(info.sha256));
+            const uploaded = await sendToBackground({ type: 'upload-image', sessionId: msg.sessionId, url: '', sha256: info.sha256, auth: encodeAuthHeader(auth), kind: 'video' });
+            const meta = localMeta.get(img);
+            return { url: uploaded.url, mime: info.mime, sha256: info.sha256, ...(meta?.dim ? { dim: meta.dim } : {}), size: info.size };
+          } catch (e) {
+            throw new Error(`Video upload failed: ${(e as Error).message}`);
+          }
+        }
         const found = await videoOf(img);
         const watch = `▶ Video: https://x.com/i/status/${img.statusId ?? statusIdFromUrl(post.sourceUrl) ?? ''}`;
         if (!found.ok) {
@@ -516,6 +591,17 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
       const prepareImage = async (img: ExtractedImage): Promise<PostImage> => {
         // a video first: the generic path below would publish its poster as if it were the video
         if (img.kind) return prepareVideo(img);
+        const local = localFiles.get(img);
+        if (local) {
+          try {
+            const info = await stageLocalFile(local);
+            const auth = await sign(blossomAuthTemplate(info.sha256));
+            const uploaded = await sendToBackground({ type: 'upload-image', sessionId: msg.sessionId, url: '', sha256: info.sha256, auth: encodeAuthHeader(auth) });
+            return { url: uploaded.url, mime: info.mime, sha256: info.sha256, dim: info.dim, alt: img.alt };
+          } catch (e) {
+            throw new Error(`Image upload failed: ${(e as Error).message}`);
+          }
+        }
         if (!reupload.checked && !pasted.has(img)) {
           if (img.url.startsWith('blob:')) throw new Error('This image only exists in the page; enable re-upload or untick it');
           return { url: img.url, alt: img.alt };
@@ -606,6 +692,7 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         busy = true;
         minimise();
         textarea.readOnly = titleInput.readOnly = summaryInput.readOnly = true;
+        addMediaBtn.disabled = true;
         tagsUi.setReadOnly(true);
         publishBtn.disabled = true;
         publishBtn.classList.add('busy');
@@ -691,6 +778,7 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
         } finally {
           if (!done) {
             textarea.readOnly = titleInput.readOnly = summaryInput.readOnly = false;
+            addMediaBtn.disabled = false;
             tagsUi.setReadOnly(false);
           }
           busy = false;
@@ -704,8 +792,13 @@ async function mountComposer(ctx: ContentScriptContext, msg: OpenComposerMsg, ta
       autoClose?.cancel();
       dock.release(instance);
       closed = true;
-      for (const img of pasted.keys()) URL.revokeObjectURL(img.url);
+      for (const img of pasted.keys()) {
+        if (img.url.startsWith('blob:')) URL.revokeObjectURL(img.url);
+        if (img.mp4?.startsWith('blob:')) URL.revokeObjectURL(img.mp4);
+      }
       pasted.clear();
+      localFiles.clear();
+      localMeta.clear();
       unwatchScroll();
       void sendToBackground({ type: 'close-session', sessionId: msg.sessionId }).catch(() => {});
       // a composer replacing this one takes the focus after this

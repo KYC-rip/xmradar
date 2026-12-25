@@ -23,6 +23,7 @@ import { writeGate, writeWith, type WriteResult } from '../ai/writing';
 import { aiReady } from '../ai/tags';
 import { aiKeyItem, aiTagsItem, writingOn } from '../settings';
 import { loadMedia } from '../nostr/load-media';
+import { mediaStager } from '../nostr/stage-media';
 import { statusIdFromUrl } from '../extractors/x-article';
 import { KIND_ARTICLE, checkBlossomAuth, checkPublishable, checkSigned, dedupeKey, sha256Hex } from '../nostr/event';
 import { allRelaysFrom, fetchWriteRelays, publishToRelays, readEach, readRelay } from '../nostr/relays';
@@ -152,6 +153,7 @@ const buckets = new Map<number, TokenBucket>();
 // image bytes between fetch-image and upload-image; refetched if the worker was suspended. At most 8 entries
 // and 64 MB together (a video can be 50 MB), oldest dropped first
 const imageCache = new Map<string, { bytes: ArrayBuffer; mime: string }>();
+const stager = mediaStager(MAX_IMAGE_BYTES);
 const IMAGE_CACHE_BYTES = 64 * 1024 * 1024;
 function cacheImage(sha256: string, img: { bytes: ArrayBuffer; mime: string }) {
   imageCache.delete(sha256);
@@ -764,12 +766,22 @@ async function handle(msg: BgRequest, sender: Browser.runtime.MessageSender): Pr
       );
       return out;
     }
+    case 'stage-media': {
+      await requireSession(msg.sessionId, sender);
+      const staged = stager.push(msg);
+      if (!staged.done) return { done: false };
+      const { bytes, mime } = staged;
+      const sha256 = await sha256Hex(bytes);
+      cacheImage(sha256, { bytes, mime });
+      return { done: true, sha256, mime, size: bytes.byteLength, dim: mime.startsWith('video/') ? undefined : await imageDim(bytes, mime) };
+    }
     case 'resolve-video': {
       await requireSession(msg.sessionId, sender);
-      const key = `${msg.statusId}:${msg.mediaId}`;
+      const mediaId = msg.mediaId ? String(msg.mediaId) : '';
+      const key = `${msg.statusId}:${mediaId}`;
       const hit = videoCache.get(key);
       if (hit) return hit;
-      const found = await resolveXVideo(String(msg.statusId), String(msg.mediaId));
+      const found = await resolveXVideo(String(msg.statusId), mediaId || undefined);
       // only a found file is kept: a failure is asked again next time, and never pushes a found one out
       if (found.ok) {
         if (videoCache.size >= 8) videoCache.delete(videoCache.keys().next().value!);
@@ -781,6 +793,7 @@ async function handle(msg: BgRequest, sender: Browser.runtime.MessageSender): Pr
       await requireSession(msg.sessionId, sender);
       let img = imageCache.get(msg.sha256);
       if (!img) {
+        if (!msg.url) throw new Error('Media expired before upload; try again');
         img = await loadImage(msg.url, msg.kind === 'video' ? 'video' : undefined);
         if ((await sha256Hex(img.bytes)) !== msg.sha256) throw new Error('Image changed since it was hashed');
       }
@@ -888,6 +901,7 @@ async function handle(msg: BgRequest, sender: Browser.runtime.MessageSender): Pr
     }
     case 'close-session': {
       await requireSession(msg.sessionId, sender);
+      stager.clearSession(msg.sessionId);
       await endSession(msg.sessionId);
       return null;
     }

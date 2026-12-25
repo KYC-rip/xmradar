@@ -160,9 +160,11 @@ import type { AiSource } from './settings';
 export type BgRequest =
   /** `kind: 'video'` (PLAN-XVIDEO): the video cap and a longer timeout, whatever the response says it is */
   | { type: 'fetch-image'; sessionId: string; url: string; kind?: 'video' }
+  /** chunked local file staging for pasted/picked images and videos (avoids Chrome's 64 MiB IPC cap) */
+  | { type: 'stage-media'; sessionId: string; uploadId: string; chunkIndex: number; totalChunks: number; data: string; mime: string; kind?: 'video' }
   | { type: 'upload-image'; sessionId: string; url: string; sha256: string; auth: string; kind?: 'video' }
-  /** the mp4 behind an X video, found by its tweet and media id (PLAN-XVIDEO) */
-  | { type: 'resolve-video'; sessionId: string; statusId: string; mediaId: string }
+  /** the mp4 behind an X video, found by its tweet and optional media id (PLAN-XVIDEO) */
+  | { type: 'resolve-video'; sessionId: string; statusId: string; mediaId?: string }
   /** writing help in X's composer (PLAN-XPROOFREAD): from x.com content scripts only */
   | { type: 'ai-write-ready' }
   | { type: 'ai-write'; mode: import('./ai/writing').WriteMode; text: string }
@@ -254,6 +256,8 @@ export type BurnerCreateEvent = { type: 'progress'; hashes: number } | { type: '
 
 export type BgResponse<T extends BgRequest['type']> = T extends 'fetch-image'
   ? ImageInfo
+  : T extends 'stage-media'
+  ? { done: false } | ({ done: true } & ImageInfo)
   : T extends 'resolve-video'
   ? import('./nostr/x-video').VideoFound
   : T extends 'ai-write-ready'

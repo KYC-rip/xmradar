@@ -54,6 +54,11 @@ describe('assertFetchableImageUrl', () => {
   ])('blocks %s', (url) => {
     expect(() => assertFetchableImageUrl(url)).toThrow();
   });
+  it('allows data:video/ URLs only when kind is video, while still blocking non-media data URLs', () => {
+    expect(() => assertFetchableImageUrl('data:video/mp4;base64,AAAA')).toThrow();
+    expect(() => assertFetchableImageUrl('data:video/mp4;base64,AAAA', 'video')).not.toThrow();
+    expect(() => assertFetchableImageUrl('data:text/html,hi', 'video')).toThrow();
+  });
 });
 
 describe('checkBlossomAuth', () => {

@@ -1,5 +1,5 @@
-/** Image URLs come from page DOM, so don't let a page point the extension at local or private hosts. */
-export function assertFetchableImageUrl(raw: string): void {
+/** Media URLs come from page DOM, so don't let a page point the extension at local or private hosts. */
+export function assertFetchableImageUrl(raw: string, kind?: 'video'): void {
   let u: URL;
   try {
     u = new URL(raw);
@@ -7,7 +7,8 @@ export function assertFetchableImageUrl(raw: string): void {
     throw new Error('Invalid image URL');
   }
   if (u.protocol === 'data:') {
-    if (!/^data:image\//.test(raw)) throw new Error('Not an image data URL');
+    const ok = kind === 'video' ? /^data:(?:image|video)\//.test(raw) : /^data:image\//.test(raw);
+    if (!ok) throw new Error(kind === 'video' ? 'Not a media data URL' : 'Not an image data URL');
     return;
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error(`Refusing to fetch ${u.protocol} URL`);

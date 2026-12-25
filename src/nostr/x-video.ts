@@ -1,7 +1,8 @@
 /**
  * The mp4 behind an X video (PLAN-XVIDEO). The page only has a `blob:` stream, so the file is found through
- * X's public embed endpoint (the one embedded tweets use; no login, no cookies sent): it lists each video's
- * mp4 variants. The highest bitrate under VIDEO_MAX is chosen by HEAD. Only video.twimg.com mp4s are accepted.
+ * X's public embed endpoint first, then FxTwitter / VxTwitter metadata APIs when X's syndication endpoint
+ * blocks or drops a post (403/404). No login or cookies are sent. The highest bitrate under VIDEO_MAX is
+ * chosen by HEAD, and only `https://video.twimg.com/.../*.mp4` URLs are ever accepted.
  */
 
 export const VIDEO_MAX = 50 * 1024 * 1024;
@@ -28,13 +29,40 @@ export type VideoFound = { ok: true; url: string; size?: number; dim?: string; d
 
 interface Variant {
   content_type?: unknown;
+  container?: unknown;
   bitrate?: unknown;
   url?: unknown;
 }
-interface MediaDetail {
+interface SyndicationMedia {
+  id_str?: unknown;
   media_url_https?: unknown;
   original_info?: { width?: unknown; height?: unknown };
   video_info?: { duration_millis?: unknown; variants?: Variant[] };
+}
+interface FxMedia {
+  id?: unknown;
+  type?: unknown;
+  url?: unknown;
+  thumbnail_url?: unknown;
+  width?: unknown;
+  height?: unknown;
+  duration?: unknown;
+  variants?: Variant[];
+  formats?: Variant[];
+}
+interface VxMedia {
+  id_str?: unknown;
+  type?: unknown;
+  url?: unknown;
+  thumbnail_url?: unknown;
+  size?: { width?: unknown; height?: unknown };
+  duration_millis?: unknown;
+}
+
+interface Candidate {
+  variants: { url: string; bitrate: number }[];
+  dim?: string;
+  duration?: number;
 }
 
 async function readJson(res: Response): Promise<unknown> {
@@ -46,9 +74,9 @@ async function readJson(res: Response): Promise<unknown> {
 }
 
 /** The size HEAD states for an mp4, or null (failed, no length, or moved off video.twimg.com). */
-async function headSize(url: string, fetchFn: typeof fetch): Promise<number | null> {
+async function headSize(url: string, fetchFn: typeof fetch, timeoutMs = TIMEOUT_MS): Promise<number | null> {
   try {
-    const res = await fetchFn(url, { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetchFn(url, { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok || (res.url && !isXVideoUrl(res.url))) return null;
     const n = Number(res.headers.get('content-length'));
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -57,51 +85,168 @@ async function headSize(url: string, fetchFn: typeof fetch): Promise<number | nu
   }
 }
 
+const matchesMediaId = (mediaId: string, id: unknown, thumb: unknown, urls: unknown[]): boolean => {
+  if (typeof id === 'string' && id === mediaId) return true;
+  const re = new RegExp(`/${mediaId}(?:[/.?#]|$)`);
+  if (typeof thumb === 'string' && re.test(thumb)) return true;
+  return urls.some((u) => typeof u === 'string' && re.test(u));
+};
+
+const mp4VariantsOf = (list: unknown, fallbackUrl?: unknown): { url: string; bitrate: number }[] => {
+  const seen = new Set<string>();
+  const out: { url: string; bitrate: number }[] = [];
+  const push = (url: unknown, bitrate: unknown) => {
+    if (!isXVideoUrl(url) || seen.has(url)) return;
+    seen.add(url);
+    out.push({ url, bitrate: typeof bitrate === 'number' && Number.isFinite(bitrate) ? bitrate : 0 });
+  };
+  if (Array.isArray(list)) {
+    for (const v of list as Variant[]) {
+      const okType = v?.content_type === 'video/mp4' || v?.container === 'mp4';
+      if (okType) push(v.url, v.bitrate);
+    }
+  }
+  if (!out.length) push(fallbackUrl, 0);
+  return out.sort((a, b) => b.bitrate - a.bitrate);
+};
+
+const dimOf = (w: unknown, h: unknown): string | undefined =>
+  typeof w === 'number' && typeof h === 'number' && Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 ? `${w}x${h}` : undefined;
+
+function extractFromSyndication(data: { mediaDetails?: SyndicationMedia[] }, mediaId?: string): Candidate | null {
+  const list = Array.isArray(data?.mediaDetails) ? data.mediaDetails : [];
+  const videos = list.filter((m) => mp4VariantsOf(m?.video_info?.variants).length > 0);
+  const media = mediaId
+    ? videos.find((m) => matchesMediaId(mediaId, m.id_str, m.media_url_https, (m.video_info?.variants ?? []).map((v) => v?.url)))
+    : videos.length === 1
+      ? videos[0]
+      : undefined;
+  if (!media) return null;
+  const variants = mp4VariantsOf(media.video_info?.variants);
+  if (!variants.length) return null;
+  const ms = media.video_info?.duration_millis;
+  return {
+    variants,
+    dim: dimOf(media.original_info?.width, media.original_info?.height),
+    duration: typeof ms === 'number' && ms > 0 ? Math.round(ms / 1000) : undefined,
+  };
+}
+
+function extractFromFx(data: { tweet?: { media?: { videos?: FxMedia[]; all?: FxMedia[] } } }, mediaId?: string): Candidate | null {
+  const raw = Array.isArray(data?.tweet?.media?.videos)
+    ? data.tweet!.media!.videos!
+    : Array.isArray(data?.tweet?.media?.all)
+      ? data.tweet!.media!.all!
+      : [];
+  const videos = raw.filter((m) => mp4VariantsOf([...(m?.variants ?? []), ...(m?.formats ?? [])], m?.url).length > 0);
+  const media = mediaId
+    ? videos.find((m) => matchesMediaId(mediaId, m.id, m.thumbnail_url, [m.url, ...(m.variants ?? []).map((v) => v?.url), ...(m.formats ?? []).map((v) => v?.url)]))
+    : videos.length === 1
+      ? videos[0]
+      : undefined;
+  if (!media) return null;
+  const variants = mp4VariantsOf([...(media.variants ?? []), ...(media.formats ?? [])], media.url);
+  if (!variants.length) return null;
+  const sec = media.duration;
+  return {
+    variants,
+    dim: dimOf(media.width, media.height),
+    duration: typeof sec === 'number' && sec > 0 ? Math.round(sec) : undefined,
+  };
+}
+
+function extractFromVx(data: { media_extended?: VxMedia[] }, mediaId?: string): Candidate | null {
+  const list = Array.isArray(data?.media_extended) ? data.media_extended : [];
+  const videos = list.filter((m) => isXVideoUrl(m?.url));
+  const media = mediaId
+    ? videos.find((m) => matchesMediaId(mediaId, m.id_str, m.thumbnail_url, [m.url]))
+    : videos.length === 1
+      ? videos[0]
+      : undefined;
+  if (!media) return null;
+  const variants = mp4VariantsOf([], media.url);
+  if (!variants.length) return null;
+  const ms = media.duration_millis;
+  return {
+    variants,
+    dim: dimOf(media.size?.width, media.size?.height),
+    duration: typeof ms === 'number' && ms > 0 ? Math.round(ms / 1000) : undefined,
+  };
+}
+
+async function fetchJson(url: string, fetchFn: typeof fetch, timeoutMs: number): Promise<{ ok: true; data: unknown } | { ok: false; status?: number }> {
+  try {
+    const res = await fetchFn(url, {
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { ok: false, status: res.status };
+    return { ok: true, data: await readJson(res) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 /** The whole lookup, the JSON and every HEAD together: past it, the smallest variant is taken, size unknown. */
 export const RESOLVE_BUDGET_MS = 20_000;
 
-export async function resolveXVideo(statusId: string, mediaId: string, fetchFn: typeof fetch = fetch, now: () => number = Date.now): Promise<VideoFound> {
+export async function resolveXVideo(statusId: string, mediaId?: string, fetchFn: typeof fetch = fetch, now: () => number = Date.now): Promise<VideoFound> {
   const deadline = now() + RESOLVE_BUDGET_MS;
-  if (!DIGITS.test(statusId) || !DIGITS.test(mediaId)) return { ok: false, why: 'bad id' };
-  let data: { mediaDetails?: MediaDetail[] };
-  try {
-    const res = await fetchFn(`https://cdn.syndication.twimg.com/tweet-result?id=${statusId}&token=${syndicationToken(statusId)}&lang=en`, {
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) return { ok: false, why: `X didn't answer (${res.status})` };
-    data = (await readJson(res)) as typeof data;
-  } catch {
-    return { ok: false, why: "X didn't answer" };
+  const id = mediaId?.trim() || undefined;
+  if (!DIGITS.test(statusId) || (id !== undefined && !DIGITS.test(id))) return { ok: false, why: 'bad id' };
+
+  const sources: { url: string; extract: (data: unknown) => Candidate | null }[] = [
+    {
+      url: `https://cdn.syndication.twimg.com/tweet-result?id=${statusId}&token=${syndicationToken(statusId)}&lang=en`,
+      extract: (d) => extractFromSyndication(d as { mediaDetails?: SyndicationMedia[] }, id),
+    },
+    {
+      url: `https://api.fxtwitter.com/i/status/${statusId}`,
+      extract: (d) => extractFromFx(d as { tweet?: { media?: { videos?: FxMedia[]; all?: FxMedia[] } } }, id),
+    },
+    {
+      url: `https://api.vxtwitter.com/i/status/${statusId}`,
+      extract: (d) => extractFromVx(d as { media_extended?: VxMedia[] }, id),
+    },
+  ];
+
+  let candidate: Candidate | null = null;
+  let answered = false;
+  let lastStatus: number | undefined;
+
+  for (const src of sources) {
+    const left = deadline - now();
+    if (left <= 0) break;
+    const res = await fetchJson(src.url, fetchFn, Math.min(TIMEOUT_MS, Math.max(1000, left)));
+    if (!res.ok) {
+      if (res.status !== undefined) lastStatus = res.status;
+      continue;
+    }
+    answered = true;
+    candidate = src.extract(res.data);
+    if (candidate) break;
   }
-  const media = (Array.isArray(data?.mediaDetails) ? data.mediaDetails : []).find(
-    (m) => typeof m?.media_url_https === 'string' && new RegExp(`/${mediaId}(?:[/.?#]|$)`).test(m.media_url_https),
-  );
-  if (!media) return { ok: false, why: 'not found' };
-  const variants = (Array.isArray(media.video_info?.variants) ? media.video_info!.variants : [])
-    .filter((v) => v?.content_type === 'video/mp4' && isXVideoUrl(v.url))
-    .map((v) => ({ url: v.url as string, bitrate: typeof v.bitrate === 'number' ? v.bitrate : 0 }))
-    .sort((a, b) => b.bitrate - a.bitrate);
-  if (!variants.length) return { ok: false, why: 'not found' };
-  const w = media.original_info?.width;
-  const h = media.original_info?.height;
-  const dim = Number.isInteger(w) && Number.isInteger(h) ? `${w}x${h}` : undefined;
-  const ms = media.video_info?.duration_millis;
-  const duration = typeof ms === 'number' && ms > 0 ? Math.round(ms / 1000) : undefined;
-  const extra = { ...(dim ? { dim } : {}), ...(duration ? { duration } : {}) };
+
+  if (!candidate) {
+    if (answered) return { ok: false, why: 'not found' };
+    return { ok: false, why: lastStatus ? `X didn't answer (${lastStatus})` : "X didn't answer" };
+  }
+
+  const extra = { ...(candidate.dim ? { dim: candidate.dim } : {}), ...(candidate.duration ? { duration: candidate.duration } : {}) };
   let anySize = false;
   let outOfTime = false;
-  for (const v of variants) {
-    if (now() >= deadline) {
+  for (const v of candidate.variants) {
+    const left = deadline - now();
+    if (left <= 0) {
       outOfTime = true;
       break;
     }
-    const size = await headSize(v.url, fetchFn);
+    const size = await headSize(v.url, fetchFn, Math.min(TIMEOUT_MS, Math.max(1000, left)));
     if (size !== null) anySize = true;
     if (size !== null && size <= VIDEO_MAX) return { ok: true, url: v.url, size, ...extra };
   }
   // every HEAD failed, or no time left to ask: the smallest, size unknown (the background's streamed cap decides)
-  if (!anySize || outOfTime) return { ok: true, url: variants[variants.length - 1]!.url, ...extra };
+  if (!anySize || outOfTime) return { ok: true, url: candidate.variants[candidate.variants.length - 1]!.url, ...extra };
   return { ok: false, why: 'too large' };
 }

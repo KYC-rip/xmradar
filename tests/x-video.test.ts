@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { directMp4, fullSizeTwimg, tileMedia, videoMediaId, xExtractor } from '../src/extractors/x';
 import { isXVideoUrl, resolveXVideo, syndicationToken, VIDEO_MAX } from '../src/nostr/x-video';
+import { bytesToBase64, mediaStager } from '../src/nostr/stage-media';
 import { loadMedia, scaledMs } from '../src/nostr/load-media';
 import { buildNote, imetaTag } from '../src/nostr/event';
 
@@ -140,6 +141,118 @@ describe('finding the mp4', () => {
     expect((await resolveXVideo('1', '2118600833713557504', fakeFetch(detail(V), {}, { status: 404 }).f)).ok).toBe(false);
     expect(await resolveXVideo('1', '2118600833713557504', (async () => new Response('{nope')) as unknown as typeof fetch)).toEqual({ ok: false, why: "X didn't answer" });
     expect(await resolveXVideo('1 OR 1', '2', fakeFetch({}, {}).f)).toEqual({ ok: false, why: 'bad id' });
+  });
+  it('falls back to FxTwitter when syndication returns 404/403, and to VxTwitter when FxTwitter also fails', async () => {
+    const fxJson = {
+      tweet: {
+        media: {
+          videos: [
+            {
+              id: '2118600833713557504',
+              thumbnail_url: POSTER,
+              width: 1080,
+              height: 1920,
+              duration: 59.5,
+              url: MP4(1080, 1920, 'd'),
+              variants: V,
+            },
+          ],
+        },
+      },
+    };
+    const fxFetch = (async (input: string, init?: RequestInit) => {
+      if (input.startsWith('https://cdn.syndication.twimg.com/')) return new Response('Not Found', { status: 404 });
+      if (input.startsWith('https://api.fxtwitter.com/')) return new Response(JSON.stringify(fxJson), { status: 200 });
+      if (init?.method === 'HEAD' && input === MP4(1080, 1920, 'd')) return new Response(null, { status: 200, headers: { 'content-length': String(VIDEO_MAX + 1) } });
+      if (init?.method === 'HEAD' && input === MP4(720, 1280, 'c')) return new Response(null, { status: 200, headers: { 'content-length': '4200000' } });
+      throw new TypeError('unexpected');
+    }) as unknown as typeof fetch;
+    expect(await resolveXVideo('2118600948725547051', '2118600833713557504', fxFetch)).toEqual({
+      ok: true,
+      url: MP4(720, 1280, 'c'),
+      size: 4_200_000,
+      dim: '1080x1920',
+      duration: 60,
+    });
+
+    const vxJson = {
+      media_extended: [
+        {
+          id_str: '2118600833713557504',
+          thumbnail_url: POSTER,
+          size: { width: 720, height: 1280 },
+          duration_millis: 40360,
+          type: 'video',
+          url: MP4(720, 1280, 'c'),
+        },
+      ],
+    };
+    const vxFetch = (async (input: string, init?: RequestInit) => {
+      if (input.startsWith('https://cdn.syndication.twimg.com/')) return new Response('{"error":"Forbidden."}', { status: 403 });
+      if (input.startsWith('https://api.fxtwitter.com/')) return new Response('err', { status: 502 });
+      if (input.startsWith('https://api.vxtwitter.com/')) return new Response(JSON.stringify(vxJson), { status: 200 });
+      if (init?.method === 'HEAD' && input === MP4(720, 1280, 'c')) return new Response(null, { status: 200, headers: { 'content-length': '2000000' } });
+      throw new TypeError('unexpected');
+    }) as unknown as typeof fetch;
+    expect(await resolveXVideo('2118600948725547051', '2118600833713557504', vxFetch)).toEqual({
+      ok: true,
+      url: MP4(720, 1280, 'c'),
+      size: 2_000_000,
+      dim: '720x1280',
+      duration: 40,
+    });
+  });
+  it('resolves a sole video even without a mediaId (custom thumbnail), and rejects non-video.twimg.com URLs from fallbacks', async () => {
+    const { f } = fakeFetch(detail(V), { [MP4(1080, 1920, 'd')]: 1_234_567 });
+    expect(await resolveXVideo('2118600948725547051', undefined, f)).toEqual({
+      ok: true,
+      url: MP4(1080, 1920, 'd'),
+      size: 1_234_567,
+      dim: '1080x1920',
+      duration: 60,
+    });
+    const evilFx = (async (input: string) => {
+      if (input.startsWith('https://cdn.syndication.twimg.com/')) return new Response('', { status: 404 });
+      if (input.startsWith('https://api.fxtwitter.com/')) {
+        return new Response(JSON.stringify({ tweet: { media: { videos: [{ id: '1', url: 'https://evil.example/v.mp4' }] } } }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    }) as unknown as typeof fetch;
+    expect(await resolveXVideo('99', '1', evilFx)).toEqual({ ok: false, why: 'not found' });
+  });
+});
+
+describe('chunked local media staging', () => {
+  it('reassembles multi-chunk local videos accurately and enforces size/mime/order limits', () => {
+    const stager = mediaStager(1024, 2048);
+    const part1 = new Uint8Array([1, 2, 3, 4]);
+    const part2 = new Uint8Array([5, 6, 7]);
+    expect(stager.push({ sessionId: 's1', uploadId: 'u1', chunkIndex: 0, totalChunks: 2, data: bytesToBase64(part1), mime: 'video/mp4', kind: 'video' })).toEqual({ done: false });
+    const done = stager.push({ sessionId: 's1', uploadId: 'u1', chunkIndex: 1, totalChunks: 2, data: bytesToBase64(part2), mime: 'video/mp4', kind: 'video' });
+    expect(done.done).toBe(true);
+    if (done.done) {
+      expect(done.mime).toBe('video/mp4');
+      expect([...new Uint8Array(done.bytes)]).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    }
+    expect(stager.size()).toBe(0);
+
+    // rejects oversized video
+    expect(() =>
+      stager.push({ sessionId: 's1', uploadId: 'big', chunkIndex: 0, totalChunks: 1, data: bytesToBase64(new Uint8Array(2049)), mime: 'video/mp4', kind: 'video' }),
+    ).toThrow(/Video is larger than/);
+    // rejects unsupported mime
+    expect(() =>
+      stager.push({ sessionId: 's1', uploadId: 'bad', chunkIndex: 0, totalChunks: 1, data: bytesToBase64(part1), mime: 'application/pdf', kind: 'video' }),
+    ).toThrow(/Unsupported video type/);
+    // rejects out-of-order chunk
+    expect(() =>
+      stager.push({ sessionId: 's1', uploadId: 'ooo', chunkIndex: 1, totalChunks: 2, data: bytesToBase64(part2), mime: 'video/mp4', kind: 'video' }),
+    ).toThrow(/out of order/);
+    // clearSession drops unfinished uploads for that session only
+    stager.push({ sessionId: 's1', uploadId: 'p1', chunkIndex: 0, totalChunks: 2, data: bytesToBase64(part1), mime: 'image/png' });
+    stager.push({ sessionId: 's2', uploadId: 'p2', chunkIndex: 0, totalChunks: 2, data: bytesToBase64(part1), mime: 'image/png' });
+    stager.clearSession('s1');
+    expect(stager.size()).toBe(1);
   });
 });
 
