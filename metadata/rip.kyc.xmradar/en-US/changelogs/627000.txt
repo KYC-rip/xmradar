@@ -1,0 +1,3 @@
+- Fixed X video 403/404 lookup failures when copying posts to Nostr by adding FxTwitter/VxTwitter fallbacks and custom-thumbnail support.
+- Added manual video uploads (MP4/WebM/MOV up to 50 MB) in the Nostr composer via file picker, drag-and-drop, or paste.
+- Quoted X posts already synced to Nostr now quote natively by NIP-18 nevent instead of uploading a screenshot.

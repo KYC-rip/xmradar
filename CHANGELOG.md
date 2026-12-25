@@ -3,6 +3,12 @@
 What changed in each XMRadar release. Downloads, checksums and build provenance are on the
 [releases page](https://github.com/KYC-rip/xmradar/releases).
 
+## 0.6.27
+
+- **Fixed X video lookup failures (403/404).** Added FxTwitter and VxTwitter metadata fallbacks when X's syndication endpoint blocks or drops a post, while strictly enforcing `video.twimg.com` MP4 URLs and redirect checks, and allowed single-video tweets with custom thumbnails (no media ID in the poster URL) to resolve.
+- **Manual video uploads in the Nostr composer.** Notes now accept MP4, WebM, and MOV videos (up to 50 MB) via the new **+ Add image / video** button, dialog-wide drag-and-drop, or clipboard paste, staged in 3 MB chunks to Blossom with probed duration and dimensions in `imeta`.
+- **Quote synced X posts by `nevent`.** When a quoted X post was already copied to Nostr, the composer quotes it natively with `nostr:nevent1…` and a NIP-18 hex `q` tag (with a checked-by-default toggle) and skips capturing and uploading a quote screenshot.
+
 ## 0.6.26
 
 - **2026-12 X repost compatibility (nested `<article role="none">`).** When X wraps a reposted post in an inner `<article role="none">` inside an outer `<article role="none">`, XMRadar now mounts **Xap**, **`xo`**, and the top-right **`Nostr ✓`** mark on the reposted post while ignoring embedded quoted-tweet action bars, and climbs to the outermost article on mutation updates.
